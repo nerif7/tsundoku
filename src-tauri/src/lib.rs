@@ -1,5 +1,6 @@
 mod commands;
 mod data;
+mod isbn;
 mod db;
 mod models;
 mod series;

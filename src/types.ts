@@ -1,4 +1,6 @@
 export type ReadStatus = "unread" | "reading" | "finished";
+export type BookKind = "light_novel" | "manga" | "novel" | "lainnya";
+export type Ownership = "owned" | "wishlist" | "loaned" | "sold";
 
 export interface Book {
   id?: number;
@@ -18,6 +20,15 @@ export interface Book {
   volume?: number;
   created_at?: string;
   updated_at?: string;
+  // Schema v2. Kalau tidak dikirim saat menyimpan, nilai yang tersimpan tidak berubah.
+  /** Jenis efektif: untuk volume seri = jenis seri-nya. */
+  kind?: BookKind;
+  /** Kode bahasa edisi, default "id". */
+  language?: string;
+  ownership?: Ownership;
+  loaned_to?: string;
+  /** Nama file sampul lokal di folder covers/ (belum dipakai tampilan). */
+  cover_file?: string;
 }
 
 export interface BookFormData {

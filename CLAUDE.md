@@ -137,35 +137,60 @@ Catatan: `googleBooks.ts` dan `gramedia_product.rs` (lihat Progress 2026-06-01) 
 
 ---
 
-## Schema Database (SQLite)
+## Schema Database (SQLite) — v2
+
+Rencana lengkap & alasannya: `plan.md`. Ringkasnya: data per seri di tabel `series`, genre sebagai tag, pengaturan di `settings`.
 
 ```sql
+CREATE TABLE series (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  original_title TEXT,
+  kind           TEXT NOT NULL DEFAULT 'light_novel',  -- light_novel | manga | novel | lainnya
+  status         TEXT NOT NULL DEFAULT 'tidak_tahu',   -- ongoing | tamat | hiatus | tidak_tahu
+  latest_volume  REAL,                                 -- volume terakhir terbit di Indonesia (manual)
+  follow         INTEGER NOT NULL DEFAULT 1,           -- 1 = masih diikuti
+  description    TEXT,
+  notes          TEXT,
+  created_at, updated_at DATETIME
+);
 CREATE TABLE books (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  isbn        TEXT,
+  isbn        TEXT,                    -- tanpa tanda hubung/spasi; ISBN-10/13 dicek checksum di form; kode lain (mis. kode Gramedia) boleh
   title       TEXT NOT NULL,
-  author      TEXT,
-  publisher   TEXT,
-  year        INTEGER,
-  pages       INTEGER,
-  genre       TEXT,
-  cover_url   TEXT,
+  author, publisher TEXT, year, pages INTEGER,
+  cover_url   TEXT,                    -- sumber gambar (link atau data URL lama)
   description TEXT,
-  status      TEXT DEFAULT 'unread',  -- unread | reading | finished
-  rating      INTEGER,                -- 1-5, nullable
+  status      TEXT NOT NULL DEFAULT 'unread',   -- unread | reading | finished
+  rating      INTEGER,                          -- 1-5 atau NULL
   notes       TEXT,
-  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-  series      TEXT,                   -- v1: nama seri, nullable
-  volume      REAL                    -- v1: nomor volume (REAL supaya 4.5 bisa)
+  series_id   INTEGER REFERENCES series(id) ON DELETE SET NULL,
+  volume      REAL,                             -- REAL supaya 4.5 bisa
+  kind        TEXT,                             -- hanya buku lepas; volume seri ikut series.kind
+  language    TEXT NOT NULL DEFAULT 'id',
+  ownership   TEXT NOT NULL DEFAULT 'owned',    -- owned | wishlist | loaned | sold
+  loaned_to   TEXT,
+  cover_file  TEXT,                             -- nama file di covers/ (tahap sampul lokal)
+  created_at, updated_at DATETIME
 );
+CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+CREATE TABLE series_tags (series_id → series ON DELETE CASCADE, tag_id → tags, PRIMARY KEY (series_id, tag_id));
+CREATE TABLE book_tags   (book_id → books ON DELETE CASCADE,   tag_id → tags, PRIMARY KEY (book_id, tag_id));
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan token di sini (ikut backup)
 ```
+
+- **Genre**: volume seri memakai genre seri (`series_tags`); buku lepas memakai `book_tags`. Di API (`Book.genre`) tetap satu teks dipisah koma.
+- **API `Book`** tetap punya `series` (nama) dan `genre` (teks), plus field v2 opsional. Field v2 yang tidak dikirim (`None`) saat update tidak mengubah nilai tersimpan (`COALESCE` di `save_book`), supaya form lama tidak menghapus data.
+- Semua tulis buku lewat `commands::save_book` (dipakai form & import): rapikan ISBN (checksum hanya dicek untuk input form, lewat `validate_form`; import/backup tidak pernah ditolak karena ISBN), buat seri kalau belum ada (tanpa beda huruf besar/kecil), simpan jenis volume ke seri, atur genre, lalu `prune_unused` (hapus seri tanpa buku & tanpa data, dan tag yang tidak dipakai).
+- `PRAGMA foreign_keys = ON` di setiap koneksi; dimatikan sementara selama migrasi.
 
 ### Migrasi schema
 - Versi schema disimpan di `PRAGMA user_version` (lihat `src-tauri/src/db.rs` → `migrate`).
 - `CREATE TABLE` di `init_db` sengaja tetap bentuk v0; semua kolom baru lewat langkah migrasi, jadi DB lama & DB baru melewati jalur yang sama.
 - v1 (2026-12-14): tambah `series` + `volume`, index `(series COLLATE NOCASE, volume)`, isi otomatis dari judul via `series.rs`. `updated_at` tidak diubah oleh migrasi.
-- Perubahan schema berikutnya = tambah blok `if version < 2 { ... }`.
+- v2 (2026-12-16, branch `feat/data-v2-backup`): tabel `series`, `tags`, `series_tags`, `book_tags`, `settings`; tabel `books` dibangun ulang (ID dipertahankan) dengan kolom v2. Genre lama → tag; status/rating tidak valid dirapikan; ISBN hanya dirapikan (tanpa tanda hubung/spasi); kode yang bukan ISBN tetap di kolom `isbn` (keputusan user 2026-12-17). `updated_at` tidak diubah. Dicek dengan `PRAGMA foreign_key_check` sebelum commit.
+- Dry run v2 dengan salinan DB asli (2026-12-16): 56 buku, 12 seri, semua field (termasuk ISBN & catatan) & timestamp sama, 0 referensi rusak. Tes: `BOOK_MANAGER_TEST_DB=<salinan books.db v1> cargo test db_asli -- --ignored --nocapture`.
+- Perubahan schema berikutnya = tambah blok `if version < 3 { ... }`.
 
 ---
 
@@ -221,7 +246,7 @@ Review repo + perbandingan dengan folder lokal: identik. Folder lokal di-`git in
 - [x] Eighty Six Ep. 6: penulis "Asato Asato/ Shirabii" → "Asato Asato" (Shirabii = ilustrator)
 - [x] Rascal Does Not Dream of Bunny Girl Senpai: penulis → "Hajime Kamoshida" (Mizoguchi = ilustrator); seri "Rascal Does Not Dream", volume 1 → sekarang 52/56 buku punya seri, 12 seri
 - [x] "Classroom of The Elite 02/03" → "Classroom of the Elite 02/03" (konsisten dengan volume lain)
-- 3 kode Gramedia 9 digit di kolom ISBN dibiarkan (keputusan user)
+- 3 kode Gramedia 9 digit di kolom ISBN dibiarkan (keputusan user) — ditegaskan lagi 2026-12-17: tetap di kolom ISBN di schema v2
 
 **Backup, export & import** (menu "Data" di header)
 - [x] Backup manual → `backup/books_<tanggal>.db` di sebelah `books.db`, simpan 5 terakhir; tombol buka folder backup

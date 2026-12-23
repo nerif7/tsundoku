@@ -1,6 +1,6 @@
 # Rencana backup & struktur data Tsundoku
 
-Terakhir diperbarui: 16 Desember 2026 · Sumber: [dokumen Claude Docs](https://claude.ai/artifact/EVnLTS7M3SntHuehLPa3Re) (diekspor ke file ini)
+Terakhir diperbarui: 17 Desember 2026 · Sumber: [dokumen Claude Docs](https://claude.ai/artifact/EVnLTS7M3SntHuehLPa3Re) (diekspor ke file ini)
 
 ## Ringkasan
 
@@ -113,7 +113,7 @@ Satu buku bisa punya banyak genre, nama genre tidak tertulis berbeda-beda ("Rom-
 
 ### Aturan data yang diperketat
 
-- **ISBN**: disimpan sebagai 13 digit tanpa tanda hubung; checksum diperiksa saat menyimpan. Kode yang bukan ISBN (3 kode Gramedia) dipindah ke `notes` sebagai "Kode Gramedia: …", dan kolom ISBN dikosongkan sampai ISBN asli ditemukan.
+- **ISBN**: disimpan tanpa tanda hubung dan spasi. Checksum diperiksa hanya untuk kode 10 atau 13 digit yang dimasukkan lewat form, supaya salah ketik ketahuan. Kode yang bukan ISBN (3 kode Gramedia) tetap di kolom ISBN (keputusan 17 Desember 2026).
 - **Volume** tetap REAL (mendukung 4.5); unik per seri kecuali buku lain sengaja dibedakan edisinya.
 - **Kunci asing aktif** (`PRAGMA foreign_keys = ON`): buku tidak bisa menunjuk ke seri yang tidak ada.
 
@@ -267,7 +267,7 @@ Migrasi berjalan sekali saat versi baru pertama kali dibuka, di dalam satu trans
 2. Isi `series` dari nilai unik `books.series` (12 seri), dengan penulisan huruf yang sudah dirapikan di v1. `kind` diisi `light_novel` sebagai tebakan awal; bisa diubah per seri.
 3. Bangun ulang tabel `books` dengan kolom baru (`series_id`, `kind`, `language`, `ownership`, `loaned_to`, `cover_file`). SQLite tidak bisa mengubah struktur kolom dengan aman di tempat, jadi caranya: buat `books_new`, salin semua baris, hapus `books` lama, ganti nama. ID buku dipertahankan.
 4. Isi `series_id` dari nama seri; `ownership = owned`, `language = id`.
-5. Rapikan ISBN: hapus tanda hubung dan spasi. Tiga kode 9 digit dipindah ke `notes` ("Kode Gramedia: 512402026") dan ISBN-nya dikosongkan.
+5. Rapikan ISBN: hapus tanda hubung dan spasi. Tiga kode 9 digit tetap di kolom ISBN.
 6. Buat ulang indeks dan aktifkan `PRAGMA foreign_keys`.
 7. `PRAGMA user_version = 2`, lalu commit.
 
