@@ -1,6 +1,6 @@
 use crate::data::{self, BackupInfo, ImportPreview, ImportResult, RestoreResult};
 use crate::isbn;
-use crate::models::{Book, KINDS, OWNERSHIPS};
+use crate::models::{Book, SeriesInfo, KINDS, OWNERSHIPS, SERIES_STATUSES};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -146,20 +146,105 @@ pub(crate) fn set_genre(conn: &Connection, book_id: i64, series_id: Option<i64>,
     if series_id.is_some() && names.is_empty() {
         return Ok(());
     }
+    replace_tags(conn, book_id, series_id, &names)
+}
+
+/// Ganti seluruh genre seri (`series_id` = Some) atau buku lepas dengan `names`.
+/// Daftar kosong menghapus semua genre-nya.
+fn replace_tags(conn: &Connection, book_id: i64, series_id: Option<i64>, names: &[String]) -> Result<(), String> {
     let e = |e: rusqlite::Error| e.to_string();
     match series_id {
         Some(s) => conn.execute("DELETE FROM series_tags WHERE series_id = ?1", [s]).map_err(e)?,
         None => conn.execute("DELETE FROM book_tags WHERE book_id = ?1", [book_id]).map_err(e)?,
     };
-    for name in names {
-        conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [&name]).map_err(e)?;
-        let tag: i64 = conn.query_row("SELECT id FROM tags WHERE name = ?1", [&name], |r| r.get(0)).map_err(e)?;
+    for name in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
+        conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [name]).map_err(e)?;
+        let tag: i64 = conn.query_row("SELECT id FROM tags WHERE name = ?1", [name], |r| r.get(0)).map_err(e)?;
         match series_id {
             Some(s) => conn.execute("INSERT OR IGNORE INTO series_tags VALUES (?1, ?2)", params![s, tag]).map_err(e)?,
             None => conn.execute("INSERT OR IGNORE INTO book_tags VALUES (?1, ?2)", params![book_id, tag]).map_err(e)?,
         };
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------- seri & genre
+
+fn validate_series(s: &SeriesInfo) -> Result<(), String> {
+    if s.name.trim().is_empty() {
+        return Err("Nama seri tidak boleh kosong.".into());
+    }
+    if let Some(k) = clean(&s.kind) {
+        if !KINDS.contains(&k.as_str()) {
+            return Err(format!("Jenis buku tidak valid: {k}"));
+        }
+    }
+    if let Some(st) = clean(&s.status) {
+        if !SERIES_STATUSES.contains(&st.as_str()) {
+            return Err(format!("Status terbit tidak valid: {st}"));
+        }
+    }
+    if let Some(v) = s.latest_volume {
+        if !v.is_finite() || v < 0.0 {
+            return Err("Volume terakhir terbit tidak valid.".into());
+        }
+    }
+    Ok(())
+}
+
+/// Ubah data satu seri, termasuk namanya dan seluruh genre-nya (`tags` menggantikan
+/// genre lama; daftar kosong = tanpa genre). Nama yang sudah dipakai seri lain ditolak;
+/// mengganti huruf besar/kecil nama seri sendiri boleh.
+pub(crate) fn save_series(conn: &Connection, id: i64, s: &SeriesInfo) -> Result<(), String> {
+    validate_series(s)?;
+    let e = |e: rusqlite::Error| e.to_string();
+    let name = s.name.trim();
+    let taken: Option<String> = conn
+        .query_row("SELECT name FROM series WHERE name = ?1 AND id <> ?2", params![name, id], |r| r.get(0))
+        .optional()
+        .map_err(e)?;
+    if let Some(other) = taken {
+        return Err(format!(
+            "Sudah ada seri bernama \"{other}\". Pindahkan volumenya lewat form buku kalau ingin menggabungkan."
+        ));
+    }
+    let changed = conn
+        .execute(
+            "UPDATE series SET name = ?1, original_title = ?2, kind = COALESCE(?3, kind),
+                status = COALESCE(?4, status), latest_volume = ?5, follow = COALESCE(?6, follow),
+                description = ?7, notes = ?8, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?9",
+            params![
+                name,
+                clean(&s.original_title),
+                clean(&s.kind),
+                clean(&s.status),
+                s.latest_volume,
+                s.follow.map(i64::from),
+                clean(&s.description),
+                clean(&s.notes),
+                id
+            ],
+        )
+        .map_err(e)?;
+    if changed == 0 {
+        return Err(format!("Seri dengan id {id} tidak ditemukan."));
+    }
+    replace_tags(conn, 0, Some(id), &s.tags)?;
+    prune_unused(conn)
+}
+
+/// Semua nama genre, urut abjad (untuk saran saat mengetik).
+pub(crate) fn all_tags(conn: &Connection) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT name FROM tags ORDER BY name COLLATE NOCASE")
+        .map_err(|e| e.to_string())?;
+    let tags = stmt
+        .query_map([], |r| r.get(0))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<String>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(tags)
 }
 
 /// Hapus seri tanpa buku yang juga tidak punya data apa pun, dan tag yang tidak dipakai.
@@ -290,12 +375,46 @@ pub fn update_book(book: Book, state: State<DbState>) -> Result<Book, String> {
     get_book_by_id(&conn, id)
 }
 
+/// Hapus permanen. Isi lengkap buku dicatat dulu ke `backup/terhapus.jsonl`; kalau
+/// pencatatan gagal, buku tidak dihapus. (Tombol Batalkan 5 detik ada di tampilan:
+/// command ini baru dipanggil setelah waktunya habis.)
 #[tauri::command]
-pub fn delete_book(id: i64, state: State<DbState>) -> Result<(), String> {
+pub fn delete_book(id: i64, state: State<DbState>, path: State<DbPath>) -> Result<(), String> {
     let conn = state.0.lock().map_err(|e| e.to_string())?;
+    delete_book_logged(&conn, &path.0, id)
+}
+
+pub(crate) fn delete_book_logged(conn: &Connection, db_path: &std::path::Path, id: i64) -> Result<(), String> {
+    let book = get_book_by_id(conn, id)?;
+    data::log_deleted(conn, db_path, &book)?;
     conn.execute("DELETE FROM books WHERE id=?1", params![id])
         .map_err(|e| e.to_string())?;
-    prune_unused(&conn)
+    prune_unused(conn)
+}
+
+#[tauri::command]
+pub fn get_series(state: State<DbState>) -> Result<Vec<SeriesInfo>, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    data::all_series(&conn)
+}
+
+#[tauri::command]
+pub fn get_tags(state: State<DbState>) -> Result<Vec<String>, String> {
+    let conn = state.0.lock().map_err(|e| e.to_string())?;
+    all_tags(&conn)
+}
+
+/// Simpan perubahan seri dan kembalikan datanya yang tersimpan.
+#[tauri::command]
+pub fn update_series(id: i64, series: SeriesInfo, state: State<DbState>) -> Result<SeriesInfo, String> {
+    let mut conn = state.0.lock().map_err(|e| e.to_string())?;
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    save_series(&tx, id, &series)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    data::all_series(&conn)?
+        .into_iter()
+        .find(|s| s.id == Some(id))
+        .ok_or_else(|| format!("Seri dengan id {id} tidak ditemukan."))
 }
 
 // ---------------------------------------------------------------- backup / export / import
@@ -416,4 +535,134 @@ pub async fn pick_restore_file(
 pub fn apply_restore(file_path: String, state: State<DbState>, path: State<DbPath>) -> Result<RestoreResult, String> {
     let mut conn = state.0.lock().map_err(|e| e.to_string())?;
     data::restore_backup(&mut conn, &path.0, std::path::Path::new(&file_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::tests::test_book;
+    use crate::data::{all_series, backup_dir, DELETED_LOG};
+    use crate::db::init_db;
+    use std::fs;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("tsundoku_cmd_{name}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn series_named(conn: &Connection, name: &str) -> SeriesInfo {
+        all_series(conn).unwrap().into_iter().find(|s| s.name == name).unwrap()
+    }
+
+    #[test]
+    fn edit_seri_ganti_nama_data_dan_genre() {
+        let dir = temp_dir("edit_seri");
+        let conn = init_db(&dir.join("books.db")).unwrap();
+        let mut b = test_book("Hyouka 1", None, "unread", Some("Hyouka"), Some(1.0));
+        b.genre = Some("Mystery".into());
+        let b1 = save_book(&conn, &b, None).unwrap();
+        let b2 = save_book(&conn, &test_book("Hyouka 2", None, "unread", Some("Hyouka"), Some(2.0)), None).unwrap();
+
+        let mut s = series_named(&conn, "Hyouka");
+        let id = s.id.unwrap();
+        s.name = "Hyouka (Classic Literature Club)".into();
+        s.original_title = Some("氷菓".into());
+        s.kind = Some("novel".into());
+        s.status = Some("ongoing".into());
+        s.latest_volume = Some(6.0);
+        s.follow = Some(false);
+        s.description = Some("  ".into()); // kosong -> NULL
+        s.tags = vec!["School".into(), "mystery".into()];
+        save_series(&conn, id, &s).unwrap();
+
+        let saved = series_named(&conn, "Hyouka (Classic Literature Club)");
+        assert_eq!(saved.id, Some(id));
+        assert_eq!(saved.original_title.as_deref(), Some("氷菓"));
+        assert_eq!(saved.kind.as_deref(), Some("novel"));
+        assert_eq!(saved.status.as_deref(), Some("ongoing"));
+        assert_eq!(saved.latest_volume, Some(6.0));
+        assert_eq!(saved.follow, Some(false));
+        assert_eq!(saved.description, None);
+        // "mystery" memakai genre "Mystery" yang sudah ada (tanpa beda huruf).
+        assert_eq!(saved.tags, vec!["Mystery", "School"]);
+        assert_eq!(all_tags(&conn).unwrap(), vec!["Mystery", "School"]);
+
+        // Kedua volume ikut nama, jenis, dan genre seri.
+        for id in [b1, b2] {
+            let book = get_book_by_id(&conn, id).unwrap();
+            assert_eq!(book.series.as_deref(), Some("Hyouka (Classic Literature Club)"));
+            assert_eq!(book.kind.as_deref(), Some("novel"));
+            assert_eq!(book.genre.as_deref(), Some("Mystery, School"));
+        }
+
+        // Genre dikosongkan -> seri tanpa genre, tag yang tidak dipakai lagi dibuang.
+        s.name = "HYOUKA (classic literature club)".into(); // ganti huruf saja boleh
+        s.tags.clear();
+        save_series(&conn, id, &s).unwrap();
+        assert!(series_named(&conn, "HYOUKA (classic literature club)").tags.is_empty());
+        assert!(all_tags(&conn).unwrap().is_empty());
+    }
+
+    #[test]
+    fn edit_seri_menolak_nama_dipakai_dan_isian_salah() {
+        let dir = temp_dir("seri_tolak");
+        let conn = init_db(&dir.join("books.db")).unwrap();
+        save_book(&conn, &test_book("Hyouka 1", None, "unread", Some("Hyouka"), Some(1.0)), None).unwrap();
+        save_book(&conn, &test_book("Kino 1", None, "unread", Some("Kino no Tabi"), Some(1.0)), None).unwrap();
+        let mut s = series_named(&conn, "Kino no Tabi");
+        let id = s.id.unwrap();
+
+        s.name = "hyouka".into();
+        assert!(save_series(&conn, id, &s).unwrap_err().contains("Sudah ada seri"));
+        s.name = " ".into();
+        assert!(save_series(&conn, id, &s).is_err());
+        s.name = "Kino no Tabi".into();
+        s.kind = Some("komik".into());
+        assert!(save_series(&conn, id, &s).is_err());
+        s.kind = None;
+        s.status = Some("selesai".into());
+        assert!(save_series(&conn, id, &s).is_err());
+        s.status = None;
+        s.latest_volume = Some(-1.0);
+        assert!(save_series(&conn, id, &s).is_err());
+        assert!(save_series(&conn, 999, &series_named(&conn, "Hyouka")).is_err());
+        // Tidak ada yang berubah.
+        assert_eq!(series_named(&conn, "Kino no Tabi").latest_volume, None);
+    }
+
+    #[test]
+    fn hapus_buku_dicatat_di_terhapus_jsonl() {
+        let dir = temp_dir("terhapus");
+        let db = dir.join("books.db");
+        let conn = init_db(&db).unwrap();
+        let mut b = test_book("Wee!!!", Some("9786230306433"), "reading", None, None);
+        b.genre = Some("Comedy".into());
+        b.notes = Some("catatan penting".into());
+        let id1 = save_book(&conn, &b, None).unwrap();
+        let id2 = save_book(&conn, &test_book("Hyouka 1", None, "unread", Some("Hyouka"), Some(1.0)), None).unwrap();
+
+        delete_book_logged(&conn, &db, id1).unwrap();
+        delete_book_logged(&conn, &db, id2).unwrap();
+        assert!(get_book_by_id(&conn, id1).is_err());
+
+        let log = fs::read_to_string(backup_dir(&db).join(DELETED_LOG)).unwrap();
+        let lines: Vec<serde_json::Value> = log.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["book"]["title"], "Wee!!!");
+        assert_eq!(lines[0]["book"]["genre"], "Comedy");
+        assert_eq!(lines[0]["book"]["notes"], "catatan penting");
+        assert_eq!(lines[0]["book"]["isbn"], "9786230306433");
+        assert_eq!(lines[1]["book"]["series"], "Hyouka");
+        assert!(lines[0]["deleted_at"].as_str().unwrap().len() == 19);
+
+        // Isi catatan bisa dibaca balik sebagai Book (untuk "Tambahkan kembali" nanti).
+        let back: Book = serde_json::from_value(lines[0]["book"].clone()).unwrap();
+        assert_eq!(back.title, "Wee!!!");
+
+        // Buku yang tidak ada: error, catatan tidak bertambah.
+        assert!(delete_book_logged(&conn, &db, 999).is_err());
+        assert_eq!(fs::read_to_string(backup_dir(&db).join(DELETED_LOG)).unwrap().lines().count(), 2);
+    }
 }

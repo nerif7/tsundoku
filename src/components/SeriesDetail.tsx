@@ -1,8 +1,10 @@
-import type { Book, BookFormData } from "../types";
-import { useBookStore } from "../store/bookStore";
+import { kindLabel, seriesStatusLabel, type Book, type BookFormData } from "../types";
+import { useBookStore, findSeries } from "../store/bookStore";
+import { formatVolume } from "../lib/series";
+import { GenreChips } from "./TagInput";
 import { BookGridCard } from "./BookGridCard";
 import { nextVolumePreset, type SeriesGroup } from "./SeriesView";
-import { ChevronLeftIcon, PlusIcon } from "./icons";
+import { ChevronLeftIcon, EditIcon, PlusIcon } from "./icons";
 
 const statusFilterLabel: Record<string, string> = {
   unread: "Belum Dibaca",
@@ -16,11 +18,13 @@ interface Props {
   onBack: () => void;
   onEdit: (book: Book) => void;
   onAddNext: (preset: Partial<BookFormData>) => void;
+  onEditSeries: (name: string) => void;
 }
 
 /** Grid khusus satu seri, dibuka dari tampilan Seri. */
-export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext }: Props) {
+export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext, onEditSeries }: Props) {
   const filterStatus = useBookStore((s) => s.filterStatus);
+  const info = findSeries(useBookStore((s) => s.series), name);
 
   const volumes = allBooks
     .filter((b) => b.series?.toLowerCase() === name.toLowerCase())
@@ -54,6 +58,14 @@ export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext }: Prop
   const nextVol = Math.floor(last.volume ?? 0) + 1;
   const authors = [...new Set(volumes.map((b) => b.author).filter(Boolean))].join(", ");
   const publishers = [...new Set(volumes.map((b) => b.publisher).filter(Boolean))].join(", ");
+  const maxOwned = Math.max(...volumes.map((b) => b.volume ?? 0));
+  const latest = info?.latest_volume ?? null;
+  const facts = [
+    info?.kind ? kindLabel[info.kind] : null,
+    info?.status && info.status !== "tidak_tahu" ? seriesStatusLabel[info.status] : null,
+    latest != null ? `Terbit s/d Vol. ${formatVolume(latest)}` : null,
+    info?.follow === false ? "Tidak diikuti lagi" : null,
+  ].filter(Boolean);
 
   return (
     <div className="space-y-4">
@@ -63,18 +75,45 @@ export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext }: Prop
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h2 className="font-display text-xl font-semibold text-ink leading-tight">{group.name}</h2>
+            {info?.original_title && (
+              <p className="font-display text-sm text-ink-soft mt-0.5">{info.original_title}</p>
+            )}
             <p className="text-sm text-muted mt-1">
               {[authors, publishers, `${volumes.length} volume`].filter(Boolean).join(" · ")}
             </p>
+            {facts.length > 0 && <p className="text-xs text-muted mt-1">{facts.join(" · ")}</p>}
+            {info && info.tags.length > 0 && <div className="mt-2"><GenreChips tags={info.tags} /></div>}
           </div>
+          <div className="shrink-0 flex items-center gap-2">
+          <button
+            onClick={() => onEditSeries(group.name)}
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-sm border border-line text-ink-soft hover:text-ink hover:bg-sunken transition-colors"
+          >
+            <EditIcon size={14} />
+            Edit seri
+          </button>
           <button
             onClick={() => onAddNext(nextVolumePreset(group))}
-            className="shrink-0 h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium border border-dashed border-line-strong text-ink-soft hover:text-accent hover:border-accent transition-colors"
+            className="h-8 inline-flex items-center gap-1.5 px-3 rounded-lg text-sm font-medium border border-dashed border-line-strong text-ink-soft hover:text-accent hover:border-accent transition-colors"
           >
             <PlusIcon size={14} />
             Vol. {nextVol}
           </button>
+          </div>
         </div>
+
+        {info?.description && (
+          <p className="text-sm text-ink-soft mt-3 whitespace-pre-line">{info.description}</p>
+        )}
+        {latest != null && info?.follow !== false && latest > maxOwned && (
+          <p className="text-sm text-accent mt-3">
+            Belum punya: Vol. {formatVolume(Math.floor(maxOwned) + 1)}
+            {latest > Math.floor(maxOwned) + 1 ? `–${formatVolume(latest)}` : ""} sudah terbit.
+          </p>
+        )}
+        {info?.notes && (
+          <p className="text-xs text-muted mt-2 whitespace-pre-line">Catatan: {info.notes}</p>
+        )}
 
         <div className="flex items-center gap-3 mt-3">
           <div className="flex-1 h-1.5 bg-sunken rounded-full overflow-hidden">

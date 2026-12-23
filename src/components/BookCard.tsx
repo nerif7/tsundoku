@@ -1,8 +1,9 @@
-import { useState } from "react";
-import type { Book } from "../types";
+import { splitGenre, type Book } from "../types";
 import { useBookStore } from "../store/bookStore";
 import { StatusBadge } from "./StatusBadge";
 import { Cover } from "./Cover";
+import { GenreChips } from "./TagInput";
+import { OwnershipBadge } from "./OwnershipBadge";
 import { EditIcon, TrashIcon } from "./icons";
 import { formatVolume } from "../lib/series";
 
@@ -13,16 +14,6 @@ interface Props {
 
 export function BookCard({ book, onEdit }: Props) {
   const deleteBook = useBookStore((s) => s.deleteBook);
-  const [confirming, setConfirming] = useState(false);
-
-  function handleDelete() {
-    if (confirming) {
-      deleteBook(book.id!);
-    } else {
-      setConfirming(true);
-      setTimeout(() => setConfirming(false), 3000);
-    }
-  }
 
   const meta = [book.year, book.pages != null ? `${book.pages} hal` : null].filter(Boolean);
 
@@ -52,9 +43,8 @@ export function BookCard({ book, onEdit }: Props) {
               Vol. {formatVolume(book.volume)}
             </span>
           )}
-          {book.genre && (
-            <span className="border border-line text-ink-soft px-2 py-0.5 rounded-full">{book.genre}</span>
-          )}
+          <OwnershipBadge book={book} />
+          <GenreChips tags={splitGenre(book.genre)} size="xs" />
           {meta.length > 0 && <span>{meta.join(" · ")}</span>}
         </div>
 
@@ -76,14 +66,10 @@ export function BookCard({ book, onEdit }: Props) {
           <EditIcon />
         </button>
         <button
-          onClick={handleDelete}
-          className={`w-9 h-9 flex items-center justify-center rounded-lg transition-colors ${
-            confirming
-              ? "bg-danger-solid text-white"
-              : "text-muted hover:text-danger hover:bg-danger-soft"
-          }`}
-          title={confirming ? "Klik lagi untuk konfirmasi" : "Hapus"}
-          aria-label={confirming ? "Klik lagi untuk menghapus" : "Hapus"}
+          onClick={() => deleteBook(book)}
+          className="w-9 h-9 flex items-center justify-center rounded-lg text-muted hover:text-danger hover:bg-danger-soft transition-colors"
+          title="Hapus (bisa dibatalkan selama 5 detik)"
+          aria-label="Hapus"
         >
           <TrashIcon />
         </button>

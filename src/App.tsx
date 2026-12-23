@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
 import { fileName, type BackupInfo, type ImportPreview } from "./lib/dataApi";
 import type { Book, BookFormData } from "./types";
-import { useBookStore, useFilteredBooks } from "./store/bookStore";
+import { findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
+import { SeriesEditDialog } from "./components/SeriesEditDialog";
+import { UndoToasts } from "./components/UndoToasts";
 import { BookCard } from "./components/BookCard";
 import { BookGridCard } from "./components/BookGridCard";
 import { BookModal } from "./components/BookModal";
@@ -18,7 +21,26 @@ import { Logo } from "./components/Logo";
 import { BooksIcon, CloseIcon, PlusIcon } from "./components/icons";
 
 export default function App() {
-  const { fetchBooks, loading, error, clearError, books: allBooks } = useBookStore();
+  const { fetchBooks, loading, error, clearError, books: allBooks, series: seriesInfo, flushDeletes } = useBookStore();
+  // Seri yang sedang diedit di dialog Edit Seri.
+  const [editSeriesName, setEditSeriesName] = useState<string | null>(null);
+  const editSeries = findSeries(seriesInfo, editSeriesName);
+
+  // Penghapusan yang masih menunggu (tombol Batalkan) dijalankan sebelum jendela ditutup.
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    getCurrentWindow()
+      .onCloseRequested(async () => {
+        await flushDeletes();
+      })
+      .then((u) => (cancelled ? u() : (unlisten = u)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [flushDeletes]);
   const books = useFilteredBooks();
   const [modalOpen, setModalOpen] = useState(false);
   const [editBook, setEditBook] = useState<Book | undefined>();
@@ -105,6 +127,7 @@ export default function App() {
             onBack={() => showSeries(null)}
             onEdit={openEdit}
             onAddNext={openAdd}
+            onEditSeries={setEditSeriesName}
           />
         ) : allBooks.length === 0 ? (
           <div className="flex flex-col items-center text-center py-16 gap-3">
@@ -134,6 +157,7 @@ export default function App() {
             onEdit={openEdit}
             onAddNext={openAdd}
             onOpenSeries={showSeries}
+            onEditSeries={setEditSeriesName}
           />
         ) : viewMode === "list" ? (
           <div className="space-y-3">
@@ -196,6 +220,24 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {editSeries && (
+        <SeriesEditDialog
+          series={editSeries}
+          ownedCount={allBooks.filter((b) => b.series?.toLowerCase() === editSeries.name.toLowerCase()).length}
+          onClose={() => setEditSeriesName(null)}
+          onSaved={(saved) => {
+            // Halaman seri yang terbuka ikut nama barunya.
+            if (openSeries && openSeries.toLowerCase() === editSeries.name.toLowerCase()) {
+              setOpenSeries(saved.name);
+            }
+            setEditSeriesName(null);
+            setNotice({ kind: "success", text: `Seri "${saved.name}" disimpan.` });
+          }}
+        />
+      )}
+
+      <UndoToasts />
 
       {modalOpen && (
         <BookModal book={editBook} preset={preset} onClose={() => setModalOpen(false)} />

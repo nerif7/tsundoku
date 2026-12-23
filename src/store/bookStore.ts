@@ -1,9 +1,27 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import type { Book, ReadStatus, SortKey, SortDirection } from "../types";
+import type { Book, ReadStatus, SeriesInfo, SortKey, SortDirection } from "../types";
+
+/** Lama tombol Batalkan tampil setelah buku dihapus. */
+export const UNDO_MS = 5000;
+
+/** Buku yang baru dihapus dari tampilan; database baru diubah setelah UNDO_MS. */
+export interface PendingDelete {
+  book: Book;
+  /** Date.now() saat dihapus, untuk hitungan mundur di notifikasi. */
+  at: number;
+}
+
+// Timer penghapusan per id buku (di luar state karena tidak perlu ditampilkan).
+const deleteTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 interface BookStore {
   books: Book[];
+  /** Data per seri (nama, jenis, genre, ...). */
+  series: SeriesInfo[];
+  /** Semua nama genre, untuk saran saat mengetik. */
+  tags: string[];
+  pendingDeletes: PendingDelete[];
   search: string;
   filterStatus: ReadStatus | "all";
   loading: boolean;
@@ -14,16 +32,48 @@ interface BookStore {
   clearError: () => void;
   addBook: (book: Omit<Book, "id">) => Promise<void>;
   updateBook: (book: Book) => Promise<void>;
-  /** true kalau berhasil; kalau gagal, pesan error masuk ke `error` (banner). */
-  deleteBook: (id: number) => Promise<boolean>;
+  /** Muat ulang daftar seri & genre tanpa tampilan "Memuat…". */
+  refreshMeta: () => Promise<void>;
+  /** Simpan seri (melempar error ke pemanggil), lalu muat ulang buku & seri. */
+  updateSeries: (id: number, series: SeriesInfo) => Promise<SeriesInfo>;
+  /**
+   * Hapus buku dari tampilan sekarang, dari database setelah UNDO_MS
+   * (kecuali dibatalkan dengan `undoDelete`).
+   */
+  deleteBook: (book: Book) => void;
+  undoDelete: (id: number) => void;
+  /** Jalankan semua penghapusan yang masih menunggu sekarang juga (saat aplikasi ditutup). */
+  flushDeletes: () => Promise<void>;
   setSearch: (s: string) => void;
   setFilterStatus: (s: ReadStatus | "all") => void;
   setSortBy: (key: SortKey) => void;
   toggleSortDirection: () => void;
 }
 
-export const useBookStore = create<BookStore>((set) => ({
+export const useBookStore = create<BookStore>((set, get) => {
+  /** Penghapusan sungguhan di database; kalau gagal, buku dikembalikan ke tampilan. */
+  async function commitDelete(id: number) {
+    deleteTimers.delete(id);
+    const pending = get().pendingDeletes.find((p) => p.book.id === id);
+    if (!pending) return;
+    try {
+      await invoke("delete_book", { id });
+      set((s) => ({ pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id) }));
+      get().refreshMeta();
+    } catch (e) {
+      set((s) => ({
+        pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id),
+        books: [pending.book, ...s.books],
+        error: `Gagal menghapus "${pending.book.title}": ${errorMessage(e)}`,
+      }));
+    }
+  }
+
+  return {
   books: [],
+  series: [],
+  tags: [],
+  pendingDeletes: [],
   search: "",
   filterStatus: "all",
   loading: false,
@@ -40,8 +90,14 @@ export const useBookStore = create<BookStore>((set) => ({
   fetchBooks: async () => {
     set({ loading: true, error: null });
     try {
-      const books = await invoke<Book[]>("get_books");
-      set({ books });
+      const [books, series, tags] = await Promise.all([
+        invoke<Book[]>("get_books"),
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      // Buku yang sedang menunggu dihapus tetap disembunyikan.
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      set({ books: books.filter((b) => !hidden.has(b.id)), series, tags });
     } catch (e) {
       set({ error: `Gagal memuat koleksi: ${errorMessage(e)}` });
     } finally {
@@ -53,26 +109,76 @@ export const useBookStore = create<BookStore>((set) => ({
   addBook: async (book) => {
     const added = await invoke<Book>("add_book", { book });
     set((s) => ({ books: [added, ...s.books] }));
+    await get().refreshMeta();
   },
   updateBook: async (book) => {
     const updated = await invoke<Book>("update_book", { book });
     set((s) => ({
       books: s.books.map((b) => (b.id === updated.id ? updated : b)),
     }));
+    await get().refreshMeta();
   },
-  deleteBook: async (id) => {
+  refreshMeta: async () => {
     try {
-      await invoke("delete_book", { id });
-      set((s) => ({ books: s.books.filter((b) => b.id !== id) }));
-      return true;
+      const [series, tags] = await Promise.all([
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      set({ series, tags });
     } catch (e) {
-      set({ error: `Gagal menghapus buku: ${errorMessage(e)}` });
-      return false;
+      set({ error: `Gagal memuat data seri: ${errorMessage(e)}` });
     }
+  },
+  updateSeries: async (id, series) => {
+    const saved = await invoke<SeriesInfo>("update_series", { id, series });
+    // Nama, jenis, dan genre seri tampil di setiap volumenya: muat ulang semuanya.
+    const [books, all, tags] = await Promise.all([
+      invoke<Book[]>("get_books"),
+      invoke<SeriesInfo[]>("get_series"),
+      invoke<string[]>("get_tags"),
+    ]);
+    const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+    set({ books: books.filter((b) => !hidden.has(b.id)), series: all, tags });
+    return saved;
+  },
+  deleteBook: (book) => {
+    const id = book.id;
+    if (id == null || deleteTimers.has(id)) return;
+    set((s) => ({
+      books: s.books.filter((b) => b.id !== id),
+      pendingDeletes: [...s.pendingDeletes, { book, at: Date.now() }],
+    }));
+    deleteTimers.set(id, setTimeout(() => commitDelete(id), UNDO_MS));
+  },
+  undoDelete: (id) => {
+    const timer = deleteTimers.get(id);
+    if (timer === undefined) return; // sudah sedang dihapus
+    clearTimeout(timer);
+    deleteTimers.delete(id);
+    set((s) => {
+      const pending = s.pendingDeletes.find((p) => p.book.id === id);
+      return {
+        pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id),
+        books: pending ? [pending.book, ...s.books] : s.books,
+      };
+    });
+  },
+  flushDeletes: async () => {
+    const ids = [...deleteTimers.keys()];
+    ids.forEach((id) => clearTimeout(deleteTimers.get(id)));
+    await Promise.all(ids.map(commitDelete));
   },
   setSearch: (search) => set({ search }),
   setFilterStatus: (filterStatus) => set({ filterStatus }),
-}));
+  };
+});
+
+/** Data seri dengan nama ini (tanpa beda huruf besar/kecil). */
+export function findSeries(series: SeriesInfo[], name?: string | null): SeriesInfo | undefined {
+  if (!name) return undefined;
+  const key = name.trim().toLowerCase();
+  return series.find((s) => s.name.toLowerCase() === key);
+}
 
 export function errorMessage(e: unknown): string {
   if (typeof e === "string") return e;

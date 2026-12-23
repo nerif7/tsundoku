@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
-import type { Book, BookFormData } from "../types";
+import { kindLabel, ownershipLabel, type Book, type BookFormData } from "../types";
+import { useBookStore, findSeries } from "../store/bookStore";
+import { GenreChips } from "./TagInput";
 import { formatVolume } from "../lib/series";
 import { Cover } from "./Cover";
-import { ChevronRightIcon, PlusIcon } from "./icons";
+import { ChevronRightIcon, EditIcon, PlusIcon } from "./icons";
 
 interface Props {
   /** Buku yang lolos search/filter — menentukan seri mana yang tampil. */
@@ -13,6 +15,8 @@ interface Props {
   onAddNext: (preset: Partial<BookFormData>) => void;
   /** Buka tampilan grid khusus satu seri. */
   onOpenSeries: (name: string) => void;
+  /** Buka dialog Edit Seri. */
+  onEditSeries: (name: string) => void;
 }
 
 export interface SeriesGroup {
@@ -71,14 +75,20 @@ function ShelfBook({ book, colorKey, label, onEdit }: {
   label?: string;
   onEdit: (b: Book) => void;
 }) {
+  const own = book.ownership ?? "owned";
+  const ownText = own === "owned" ? ""
+    : own === "loaned" && book.loaned_to ? ` · Dipinjam: ${book.loaned_to}`
+    : ` · ${ownershipLabel[own]}`;
   return (
     <button
       onClick={() => onEdit(book)}
-      title={`${book.title} — ${statusLabel[book.status]}`}
-      aria-label={`${book.title}, ${statusLabel[book.status]}`}
+      title={`${book.title} — ${statusLabel[book.status]}${ownText}`}
+      aria-label={`${book.title}, ${statusLabel[book.status]}${ownText}`}
       className="group shrink-0 w-[84px] flex flex-col gap-1.5 rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
-      <div className="relative w-[84px] h-[126px] transition-transform duration-200 group-hover:-translate-y-1">
+      <div className={`relative w-[84px] h-[126px] transition-transform duration-200 group-hover:-translate-y-1 ${
+        own === "wishlist" || own === "sold" ? "opacity-45" : ""
+      }`}>
         <Cover
           url={book.cover_url}
           title={colorKey}
@@ -88,6 +98,11 @@ function ShelfBook({ book, colorKey, label, onEdit }: {
         />
         {/* garis punggung buku di atas gambar sampul */}
         <span aria-hidden="true" className="absolute inset-y-0 left-0 w-1 bg-black/20 rounded-l-[2px]" />
+        {own === "loaned" && (
+          <span className="absolute bottom-1 inset-x-1 text-[10px] leading-tight font-medium text-center bg-surface/90 text-ink rounded px-1 py-0.5 truncate">
+            Dipinjam
+          </span>
+        )}
         {book.status === "reading" && (
           <span
             aria-hidden="true"
@@ -129,7 +144,8 @@ function Shelf({ children }: { children: ReactNode }) {
   );
 }
 
-export function SeriesView({ books, allBooks, onEdit, onAddNext, onOpenSeries }: Props) {
+export function SeriesView({ books, allBooks, onEdit, onAddNext, onOpenSeries, onEditSeries }: Props) {
+  const seriesInfo = useBookStore((s) => s.series);
   const groups = groupBySeries(allBooks, books);
   const standalone = books.filter((b) => !b.series);
 
@@ -149,6 +165,8 @@ export function SeriesView({ books, allBooks, onEdit, onAddNext, onOpenSeries }:
         const last = g.volumes[g.volumes.length - 1];
         const nextVol = Math.floor(last.volume ?? 0) + 1;
         const authors = [...new Set(g.volumes.map((b) => b.author).filter(Boolean))].join(", ");
+        const info = findSeries(seriesInfo, g.name);
+        const kind = info?.kind && info.kind !== "light_novel" ? kindLabel[info.kind] : null;
 
         return (
           <section key={g.name} aria-label={g.name}>
@@ -156,14 +174,25 @@ export function SeriesView({ books, allBooks, onEdit, onAddNext, onOpenSeries }:
               <div className="min-w-0">
                 <h2 className="font-display text-lg font-bold text-ink leading-snug truncate">{g.name}</h2>
                 <p className="text-sm text-muted truncate">
-                  {[authors, `${g.volumes.length} volume`].filter(Boolean).join(" · ")}
+                  {[kind, authors, `${g.volumes.length} volume`].filter(Boolean).join(" · ")}
                 </p>
+                {info && info.tags.length > 0 && (
+                  <div className="mt-1"><GenreChips tags={info.tags} size="xs" /></div>
+                )}
               </div>
               <div className="shrink-0 flex items-center gap-3">
                 <span className="text-sm text-muted">{finished}/{g.volumes.length} selesai</span>
                 <div className="w-24 h-1 bg-sunken border border-line rounded-full overflow-hidden" aria-hidden="true">
                   <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
                 </div>
+                <button
+                  onClick={() => onEditSeries(g.name)}
+                  title="Edit seri"
+                  aria-label={`Edit seri ${g.name}`}
+                  className="w-8 h-8 flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-sunken transition-colors"
+                >
+                  <EditIcon size={14} />
+                </button>
                 <button
                   onClick={() => onOpenSeries(g.name)}
                   className="h-8 flex items-center gap-1 pl-2.5 pr-1.5 rounded-lg text-sm text-ink-soft hover:text-ink hover:bg-sunken transition-colors"

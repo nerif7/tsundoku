@@ -57,6 +57,28 @@ pub fn backup_with_prefix(conn: &Connection, db_path: &Path, prefix: &str) -> Re
     Ok(dest)
 }
 
+/// Catatan buku yang dihapus, satu baris JSON per buku, di folder backup.
+pub const DELETED_LOG: &str = "terhapus.jsonl";
+
+/// Tambahkan satu baris `{"deleted_at": ..., "book": {...}}` ke `backup/terhapus.jsonl`
+/// sebelum buku dihapus, supaya buku yang terhapus bisa ditambahkan kembali tanpa
+/// memulihkan seluruh backup. File ini tidak pernah dipangkas otomatis.
+pub fn log_deleted(conn: &Connection, db_path: &Path, book: &Book) -> Result<(), String> {
+    use std::io::Write;
+    let dir = backup_dir(db_path);
+    fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder backup: {e}"))?;
+    let line = serde_json::json!({
+        "deleted_at": local_time(conn, "%Y-%m-%d %H:%M:%S")?,
+        "book": book,
+    });
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(DELETED_LOG))
+        .map_err(|e| format!("Gagal membuka {DELETED_LOG}: {e}"))?;
+    writeln!(file, "{line}").map_err(|e| format!("Gagal menulis {DELETED_LOG}: {e}"))
+}
+
 /// Backup manual dari tombol "Backup sekarang", lalu hapus backup manual lama.
 pub fn backup_manual(conn: &Connection, db_path: &Path) -> Result<PathBuf, String> {
     let dest = backup_with_prefix(conn, db_path, "books")?;
@@ -126,6 +148,7 @@ pub fn all_series(conn: &Connection) -> Result<Vec<SeriesInfo>, String> {
             Ok((
                 r.get::<_, i64>(0)?,
                 SeriesInfo {
+                    id: Some(r.get(0)?),
                     name: r.get(1)?,
                     original_title: r.get(2)?,
                     kind: r.get(3)?,
@@ -161,7 +184,9 @@ pub fn all_series(conn: &Connection) -> Result<Vec<SeriesInfo>, String> {
 
 pub fn export_json(conn: &Connection) -> Result<String, String> {
     let books = all_books(conn)?;
-    let series = all_series(conn)?;
+    let mut series = all_series(conn)?;
+    // ID database tidak ikut file: import mencocokkan seri lewat nama.
+    series.iter_mut().for_each(|s| s.id = None);
     let file = ExportFile {
         app: "book_manager".into(),
         format_version: EXPORT_FORMAT_VERSION,

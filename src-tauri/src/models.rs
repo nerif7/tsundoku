@@ -43,6 +43,9 @@ pub struct Book {
 /// Data per seri. Ikut di file export (format 2) supaya bisa dipulihkan lewat import.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct SeriesInfo {
+    /// ID di database; hanya dikirim ke tampilan, tidak ditulis ke file export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i64>,
     pub name: String,
     #[serde(default)]
     pub original_title: Option<String>,

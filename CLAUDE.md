@@ -26,7 +26,7 @@ Repo: <https://github.com/nerif7/tsundoku> · Folder kerja lokal: `E:\Private_pr
 - [x] ~~Tambah buku via ISBN lookup otomatis~~ — dibatalkan, diganti input manual
 - [x] Tambah buku manual (ISBN opsional)
 - [x] List koleksi buku dengan cover art (URL atau file lokal), tampilan list & grid
-- [x] Edit & hapus buku (hapus dengan konfirmasi dua klik: ikon tempat sampah di tampilan list, dan tombol "Hapus" di form edit untuk semua tampilan)
+- [x] Edit & hapus buku (sejak tahap 2 schema v2: hapus sekali klik + tombol Batalkan 5 detik; sebelumnya konfirmasi dua klik)
 - [x] Status baca: `Belum Dibaca` / `Sedang Dibaca` / `Selesai`
 - [x] Search & filter koleksi
 
@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **berikutnya**, di branch `feat/data-v2-backup`. Rencana lengkap & keputusan user ada di `plan.md` (menggantikan rancangan "folder kedua" di bawah: lokasi kedua sekarang Cloudflare R2, pengingat saat ditutup, hapus dengan Batalkan 5 detik). Catatan lama di bawah ini disimpan sebagai riwayat.
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ commit `8272768`; tahap 2 lapisan data + edit seri/kepemilikan/hapus dengan Batalkan ✅ 2026-12-23; berikutnya tahap 3 mesin backup). Rencana lengkap & keputusan user ada di `plan.md` (menggantikan rancangan "folder kedua" di bawah: lokasi kedua sekarang Cloudflare R2, pengingat saat ditutup, hapus dengan Batalkan 5 detik). Catatan lama di bawah ini disimpan sebagai riwayat.
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -104,29 +104,33 @@ tsundoku/
 │   ├── App.tsx               # Layout utama, banner error, pilih tampilan seri (default)/list/grid/detail seri
 │   ├── main.tsx              # Entry: import font (@fontsource), initTheme(), render App
 │   ├── index.css             # Tema Washi: token warna terang/gelap, font, radius (satu-satunya tempat warna)
-│   ├── types.ts              # Book, BookFormData, ReadStatus, SortKey
+│   ├── types.ts              # Book, BookFormData, SeriesInfo, ReadStatus, SortKey, label jenis/kepemilikan/status terbit
 │   ├── components/           # BookCard, BookGridCard, BookModal, Toolbar, StatsBar, StatusBadge
 │   ├── components/Dialog.tsx # Kerangka dialog bersama (judul, tutup, Esc, footer)
 │   ├── components/Cover.tsx  # Sampul buku + sampul pengganti (warna & inisial/nomor volume)
 │   ├── components/icons.tsx  # Ikon SVG bersama (jangan pakai emoji di UI)
 │   ├── components/Logo.tsx, ThemeToggle.tsx  # Logo header (ikut tema), tombol terang/gelap
 │   ├── components/SeriesView.tsx  # Tampilan "rak": satu rak per seri + rak bertingkat "Tanpa seri", slot "+ Vol. N"
-│   ├── components/SeriesDetail.tsx  # Grid satu seri (dibuka dari SeriesView)
+│   ├── components/SeriesDetail.tsx  # Grid satu seri + data seri (dibuka dari SeriesView)
+│   ├── components/SeriesEditDialog.tsx  # Dialog Edit Seri (nama, jenis, status terbit, genre, ...)
+│   ├── components/TagInput.tsx  # Input genre berbentuk chip + GenreChips (tampilan)
+│   ├── components/OwnershipBadge.tsx, UndoToasts.tsx  # Badge kepemilikan; notifikasi hapus + Batalkan 5 detik
 │   ├── components/DataMenu.tsx, ImportDialog.tsx, RestoreDialog.tsx  # Menu Data, ringkasan import, konfirmasi pulihkan
 │   ├── lib/series.ts         # Deteksi seri/volume dari judul (kembar dengan series.rs)
 │   ├── lib/dataApi.ts        # Pembungkus command backup/export/import
 │   ├── lib/theme.ts          # Mode terang/gelap: ikut sistem, pilihan manual disimpan di localStorage
-│   └── store/bookStore.ts    # Zustand store + useFilteredBooks (filter & sort di client)
+│   └── store/bookStore.ts    # Zustand store (buku, seri, genre, hapus tertunda) + useFilteredBooks (filter & sort di client)
 ├── public/icon.svg           # Ikon (favicon & logo header), salinan icon-source.svg
 ├── src-tauri/                # Rust backend
 │   ├── src/
 │   │   ├── main.rs
 │   │   ├── lib.rs            # Setup app, lokasi DB, registrasi command
-│   │   ├── models.rs         # struct Book
+│   │   ├── models.rs         # struct Book, SeriesInfo, daftar nilai jenis/kepemilikan/status terbit
+│   │   ├── isbn.rs           # Rapikan & cek checksum ISBN
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
-│   │   └── commands.rs       # CRUD + validasi + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
+│   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
 │   ├── icons/icon-source.svg # Sumber ikon; semua icons/*.png, .ico, .icns dibuat darinya
 │   └── tauri.conf.json       # productName "Tsundoku", versi, jendela, bundle NSIS
 ├── README.md
@@ -183,6 +187,9 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
 - **API `Book`** tetap punya `series` (nama) dan `genre` (teks), plus field v2 opsional. Field v2 yang tidak dikirim (`None`) saat update tidak mengubah nilai tersimpan (`COALESCE` di `save_book`), supaya form lama tidak menghapus data.
 - Semua tulis buku lewat `commands::save_book` (dipakai form & import): rapikan ISBN (checksum hanya dicek untuk input form, lewat `validate_form`; import/backup tidak pernah ditolak karena ISBN), buat seri kalau belum ada (tanpa beda huruf besar/kecil), simpan jenis volume ke seri, atur genre, lalu `prune_unused` (hapus seri tanpa buku & tanpa data, dan tag yang tidak dipakai).
 - `PRAGMA foreign_keys = ON` di setiap koneksi; dimatikan sementara selama migrasi.
+- **Seri** diubah lewat `commands::save_series` (command `update_series`): nama (nama yang dipakai seri lain ditolak; ganti huruf besar/kecil boleh), judul asli, jenis, status terbit, volume terakhir terbit, diikuti, sinopsis, catatan, dan **seluruh** genre (daftar kosong = tanpa genre). `get_series` mengembalikan `SeriesInfo` dengan `id`; `id` tidak ditulis ke file export (import mencocokkan seri lewat nama). `get_tags` = semua nama genre untuk saran.
+- **Form buku**: untuk volume seri yang sudah ada, jenis & genre **tidak dikirim** (diatur di Edit Seri); untuk buku lepas atau seri baru, jenis & genre dikirim dari form.
+- **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
 - Versi schema disimpan di `PRAGMA user_version` (lihat `src-tauri/src/db.rs` → `migrate`).
@@ -303,6 +310,20 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Form buku & dialog: kerangka `Dialog` bersama (Esc menutup), form lebih lebar dengan sampul di kiri, status = tombol pilihan, rating = bintang yang bisa diklik
 - [x] Ikon aplikasi diganti warna Washi; semua emoji di UI diganti ikon SVG; `src/App.css` (sisa template, tidak di-import) dihapus
 - [x] Versi dinaikkan 0.2.0 → **0.3.0** (rilis tema Washi) di `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`; tag `v0.3.0`
+
+### 2026-12-23
+**Schema v2 tahap 1** di-commit (`8272768`, CI hijau). Database dev dipulihkan dari `sebelum-migrasi-v1_…` lalu dimigrasi ulang dengan aturan ISBN final (3 kode Gramedia tetap di kolom ISBN).
+
+**Schema v2 tahap 2: lapisan data + tampilan seri, kepemilikan, hapus dengan Batalkan** (branch `feat/data-v2-backup`)
+- [x] Command baru `get_series`, `get_tags`, `update_series`; `delete_book` mencatat ke `backup/terhapus.jsonl`
+- [x] Dialog **Edit Seri** (`SeriesEditDialog.tsx`): dari ikon pensil di header rak dan tombol "Edit seri" di halaman seri. Ganti nama seri ikut memindahkan halaman seri yang sedang terbuka
+- [x] Input genre berbentuk chip (`TagInput.tsx`): saran dari genre yang ada, Enter/koma menambah, Backspace menghapus chip terakhir, penulisan genre yang sudah ada dipakai kalau hanya beda huruf
+- [x] Halaman seri: judul asli, jenis, status terbit, "Terbit s/d Vol. N", genre, sinopsis, catatan, dan "Belum punya: Vol. x–N sudah terbit" (kalau volume terakhir terbit > volume yang dimiliki dan seri masih diikuti)
+- [x] Form buku: Jenis + Genre (buku lepas / seri baru) atau ringkasan jenis & genre seri (seri yang sudah ada); Kepemilikan, Dipinjam oleh, Bahasa edisi; ISBN pindah ke baris Tahun/Halaman
+- [x] Badge kepemilikan di kartu list & grid; di rak: label "Dipinjam", sampul wishlist/dijual dipudarkan
+- [x] Hapus sekali klik (form & list) + notifikasi "… dihapus · Batalkan (5)" di kiri bawah, ditumpuk per buku (`UndoToasts.tsx`)
+- [x] Tes: 21 lulus (baru: edit seri & genre, nama seri bentrok/isian salah ditolak, hapus tercatat di `terhapus.jsonl`); DB asli tetap lolos migrasi & export/import. Tampilan dicek lewat pratinjau browser dengan data salinan DB
+- Belum (tahap 6 di `plan.md`): filter jenis/genre di toolbar, menu "Kelola genre", wishlist tidak dihitung di statistik, "Tambahkan kembali" dari `terhapus.jsonl`
 
 ---
 

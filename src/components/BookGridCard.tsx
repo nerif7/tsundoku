@@ -1,6 +1,7 @@
 import type { Book } from "../types";
 import { StatusBadge } from "./StatusBadge";
 import { Cover } from "./Cover";
+import { OwnershipBadge } from "./OwnershipBadge";
 import { formatVolume } from "../lib/series";
 
 interface Props {
@@ -35,7 +36,10 @@ export function BookGridCard({ book, onEdit }: Props) {
           {book.title}
         </p>
         {book.author && <p className="text-xs text-muted truncate">{book.author}</p>}
-        <StatusBadge status={book.status} />
+        <div className="flex flex-wrap gap-1">
+          <StatusBadge status={book.status} />
+          <OwnershipBadge book={book} />
+        </div>
       </div>
     </button>
   );
