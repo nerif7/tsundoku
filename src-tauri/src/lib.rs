@@ -1,3 +1,4 @@
+mod backup;
 mod commands;
 mod data;
 mod isbn;
@@ -37,6 +38,11 @@ pub fn run() {
             commands::get_tags,
             commands::update_series,
             commands::backup_db,
+            commands::auto_backup,
+            commands::backup_status,
+            commands::close_check,
+            commands::backup_on_close,
+            commands::check_backups,
             commands::open_backup_folder,
             commands::export_books,
             commands::preview_import,

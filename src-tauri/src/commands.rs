@@ -1,10 +1,11 @@
+use crate::backup::{self, BackupEntry, BackupStatus, CheckResult, CloseCheck};
 use crate::data::{self, BackupInfo, ImportPreview, ImportResult, RestoreResult};
 use crate::isbn;
 use crate::models::{Book, SeriesInfo, KINDS, OWNERSHIPS, SERIES_STATUSES};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
@@ -425,6 +426,51 @@ pub fn backup_db(state: State<DbState>, path: State<DbPath>) -> Result<String, S
     let conn = state.0.lock().map_err(|e| e.to_string())?;
     let dest = data::backup_manual(&conn, &path.0)?;
     Ok(dest.to_string_lossy().to_string())
+}
+
+/// Jalankan pekerjaan backup di thread terpisah supaya tampilan tidak tertahan.
+async fn with_db<T: Send + 'static>(
+    app: AppHandle,
+    f: impl FnOnce(&Connection, &std::path::Path) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<DbState>();
+        let path = app.state::<DbPath>();
+        let conn = state.0.lock().map_err(|e| e.to_string())?;
+        f(&conn, &path.0)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Backup otomatis saat aplikasi dibuka (sekali sehari, hanya kalau data berubah).
+/// `None` = tidak perlu backup.
+#[tauri::command]
+pub async fn auto_backup(app: AppHandle) -> Result<Option<BackupEntry>, String> {
+    with_db(app, backup::auto_on_open).await
+}
+
+#[tauri::command]
+pub async fn backup_status(app: AppHandle) -> Result<BackupStatus, String> {
+    with_db(app, backup::status).await
+}
+
+/// Dipanggil saat jendela akan ditutup: apakah ada perubahan sejak backup terakhir.
+#[tauri::command]
+pub async fn close_check(app: AppHandle) -> Result<CloseCheck, String> {
+    with_db(app, backup::close_check).await
+}
+
+/// "Backup & tutup" di dialog pengingat.
+#[tauri::command]
+pub async fn backup_on_close(app: AppHandle) -> Result<Option<BackupEntry>, String> {
+    with_db(app, |conn, path| backup::create(conn, path, backup::Kind::Close, false)).await
+}
+
+/// "Periksa semua backup".
+#[tauri::command]
+pub async fn check_backups(app: AppHandle) -> Result<Vec<CheckResult>, String> {
+    with_db(app, |_, path| Ok(backup::check_all(path))).await
 }
 
 #[tauri::command]

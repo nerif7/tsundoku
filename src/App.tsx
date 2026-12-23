@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
-import { fileName, type BackupInfo, type ImportPreview } from "./lib/dataApi";
+import { autoBackup, closeCheck, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
+import { CloseBackupDialog } from "./components/CloseBackupDialog";
 import type { Book, BookFormData } from "./types";
-import { findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
+import { errorMessage, findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
 import { SeriesEditDialog } from "./components/SeriesEditDialog";
 import { UndoToasts } from "./components/UndoToasts";
 import { BookCard } from "./components/BookCard";
@@ -26,13 +27,30 @@ export default function App() {
   const [editSeriesName, setEditSeriesName] = useState<string | null>(null);
   const editSeries = findSeries(seriesInfo, editSeriesName);
 
-  // Penghapusan yang masih menunggu (tombol Batalkan) dijalankan sebelum jendela ditutup.
+  // Saat jendela ditutup: jalankan penghapusan yang masih menunggu (tombol Batalkan),
+  // lalu ingatkan backup kalau data berubah sejak backup terakhir.
+  const [closePrompt, setClosePrompt] = useState<CloseCheck | null>(null);
+  const allowClose = useRef(false);
+  async function closeApp() {
+    allowClose.current = true;
+    await getCurrentWindow().destroy();
+  }
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
     getCurrentWindow()
-      .onCloseRequested(async () => {
+      .onCloseRequested(async (event) => {
         await flushDeletes();
+        if (allowClose.current) return;
+        try {
+          const check = await closeCheck();
+          if (check.changed) {
+            event.preventDefault();
+            setClosePrompt(check);
+          }
+        } catch {
+          // Pemeriksaan gagal: jangan menahan aplikasi agar tetap bisa ditutup.
+        }
       })
       .then((u) => (cancelled ? u() : (unlisten = u)))
       .catch(() => {});
@@ -75,8 +93,12 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
 
+  // Muat koleksi, lalu backup otomatis harian (dilewati kalau sudah ada hari ini
+  // atau data tidak berubah). Gagal backup tidak menghalangi pemakaian aplikasi.
   useEffect(() => {
-    fetchBooks();
+    fetchBooks()
+      .then(() => autoBackup())
+      .catch((e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }));
   }, []);
 
   function openAdd(initial?: Partial<BookFormData>) {
@@ -238,6 +260,14 @@ export default function App() {
       )}
 
       <UndoToasts />
+
+      {closePrompt && (
+        <CloseBackupDialog
+          check={closePrompt}
+          onCloseApp={closeApp}
+          onCancel={() => setClosePrompt(null)}
+        />
+      )}
 
       {modalOpen && (
         <BookModal book={editBook} preset={preset} onClose={() => setModalOpen(false)} />

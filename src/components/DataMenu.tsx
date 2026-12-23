@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  backupDb, exportBooks, fileName, openBackupFolder, pickRestoreFile, previewImport,
-  type BackupInfo, type ImportPreview,
+  backupDb, backupStatus, checkBackups, exportBooks, fileName, formatBackupTime, openBackupFolder,
+  pickRestoreFile, previewImport,
+  type BackupInfo, type BackupStatus, type ImportPreview,
 } from "../lib/dataApi";
 import { errorMessage } from "../store/bookStore";
 
@@ -18,6 +19,13 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+
+  // Status backup dibaca ulang setiap menu dibuka.
+  useEffect(() => {
+    if (!open) return;
+    backupStatus().then(setStatus).catch(() => setStatus(null));
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -43,10 +51,10 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
     }
   }
 
-  const items: { label: string; hint: string; action: () => Promise<void> }[] = [
+  const items: { label: string; hint: string; sep?: boolean; action: () => Promise<void> }[] = [
     {
       label: "Backup sekarang",
-      hint: "Salin database ke folder backup",
+      hint: "Salinan terverifikasi; 10 backup manual terakhir disimpan",
       action: async () => {
         const path = await backupDb();
         onNotice({ kind: "success", text: `Backup tersimpan: ${fileName(path)}` });
@@ -61,11 +69,30 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       },
     },
     {
+      label: "Periksa semua backup",
+      hint: "Pastikan setiap file backup utuh",
+      action: async () => {
+        const results = await checkBackups();
+        const bad = results.filter((r) => !r.ok);
+        if (results.length === 0) {
+          onNotice({ kind: "error", text: "Belum ada backup yang tercatat." });
+        } else if (bad.length === 0) {
+          onNotice({ kind: "success", text: `Semua ${results.length} backup utuh.` });
+        } else {
+          onNotice({
+            kind: "error",
+            text: `${bad.length} dari ${results.length} backup rusak: ${bad.map((r) => `${r.file} (${r.message})`).join("; ")}`,
+          });
+        }
+      },
+    },
+    {
       label: "Buka folder backup",
-      hint: "5 backup manual terakhir + backup otomatis",
+      hint: "Otomatis harian, saat tutup, manual, sebelum import/pulihkan",
       action: () => openBackupFolder(),
     },
     {
+      sep: true,
       label: "Export JSON",
       hint: "Lengkap, bisa di-import kembali",
       action: async () => {
@@ -82,6 +109,7 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       },
     },
     {
+      sep: true,
       label: "Import (gabungkan)…",
       hint: "Dari export .json atau backup .db, tanpa menghapus",
       action: async () => {
@@ -112,14 +140,25 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
         )}
       </button>
       {open && (
-        <div role="menu" className="absolute right-0 mt-2 w-64 bg-surface border border-line rounded-xl shadow-2xl py-1 z-40">
-          {items.map((it, i) => (
+        <div role="menu" className="absolute right-0 mt-2 w-72 bg-surface border border-line rounded-xl shadow-2xl py-1 z-40">
+          {status && (
+            <div className="px-4 pt-2 pb-2.5 mb-1 border-b border-line">
+              <p className="text-xs text-muted">Backup terakhir</p>
+              <p className="text-sm text-ink">
+                {status.last
+                  ? `${formatBackupTime(status.last.created_at)} · ${status.last.kind}`
+                  : "Belum ada"}
+              </p>
+              {status.warning && <p className="mt-0.5 text-xs text-danger">{status.warning}</p>}
+            </div>
+          )}
+          {items.map((it) => (
             <button
               key={it.label}
               role="menuitem"
               onClick={() => run(it.action)}
               className={`w-full text-left px-4 py-2 hover:bg-sunken transition-colors ${
-                i === 3 || i === 5 ? "border-t border-line" : ""
+                it.sep ? "border-t border-line" : ""
               }`}
             >
               <span className="block text-sm text-ink">{it.label}</span>

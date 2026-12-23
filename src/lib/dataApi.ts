@@ -35,6 +35,63 @@ export interface ImportResult {
   backup_path: string;
 }
 
+/** Satu backup terverifikasi di `backup/manifest.json`. */
+export interface BackupEntry {
+  file: string;
+  kind: "otomatis" | "tutup" | "manual";
+  /** Waktu lokal "YYYY-MM-DD HH:MM:SS". */
+  created_at: string;
+  size: number;
+  fingerprint: string;
+  books: number;
+  series: number;
+}
+
+export interface BackupStatus {
+  last: BackupEntry | null;
+  count: number;
+  warning: string | null;
+}
+
+export interface CloseCheck {
+  changed: boolean;
+  summary: string;
+}
+
+export interface CheckResult {
+  file: string;
+  ok: boolean;
+  message: string;
+}
+
+/** Backup otomatis saat dibuka; null kalau tidak perlu (sudah hari ini / data tidak berubah). */
+export const autoBackup = () => invoke<BackupEntry | null>("auto_backup");
+
+export const backupStatus = () => invoke<BackupStatus>("backup_status");
+
+export const closeCheck = () => invoke<CloseCheck>("close_check");
+
+/** null kalau data sama dengan backup terakhir (tidak perlu backup baru). */
+export const backupOnClose = () => invoke<BackupEntry | null>("backup_on_close");
+
+export const checkBackups = () => invoke<CheckResult[]>("check_backups");
+
+/** "2026-12-23 09:12:00" -> "hari ini 09:12" / "kemarin 22:05" / "20 Des 2026 09:12" */
+export function formatBackupTime(t: string): string {
+  const [date, time = ""] = t.split(" ");
+  const hm = time.slice(0, 5);
+  const now = new Date();
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (date === iso(now)) return `hari ini ${hm}`;
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (date === iso(y)) return `kemarin ${hm}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const [yy, mm, dd] = date.split("-").map(Number);
+  return `${dd} ${months[mm - 1] ?? "?"} ${yy} ${hm}`;
+}
+
 /** Mengembalikan path file backup. */
 export const backupDb = () => invoke<string>("backup_db");
 

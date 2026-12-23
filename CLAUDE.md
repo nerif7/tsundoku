@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ commit `8272768`; tahap 2 lapisan data + edit seri/kepemilikan/hapus dengan Batalkan ✅ 2026-12-23; berikutnya tahap 3 mesin backup). Rencana lengkap & keputusan user ada di `plan.md` (menggantikan rancangan "folder kedua" di bawah: lokasi kedua sekarang Cloudflare R2, pengingat saat ditutup, hapus dengan Batalkan 5 detik). Catatan lama di bawah ini disimpan sebagai riwayat.
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 lapisan data + edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅ 2026-12-23; berikutnya tahap 4 unggah ke Cloudflare R2).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -114,6 +114,7 @@ tsundoku/
 │   ├── components/SeriesDetail.tsx  # Grid satu seri + data seri (dibuka dari SeriesView)
 │   ├── components/SeriesEditDialog.tsx  # Dialog Edit Seri (nama, jenis, status terbit, genre, ...)
 │   ├── components/TagInput.tsx  # Input genre berbentuk chip + GenreChips (tampilan)
+│   ├── components/CloseBackupDialog.tsx  # Pengingat backup saat aplikasi ditutup
 │   ├── components/OwnershipBadge.tsx, UndoToasts.tsx  # Badge kepemilikan; notifikasi hapus + Batalkan 5 detik
 │   ├── components/DataMenu.tsx, ImportDialog.tsx, RestoreDialog.tsx  # Menu Data, ringkasan import, konfirmasi pulihkan
 │   ├── lib/series.ts         # Deteksi seri/volume dari judul (kembar dengan series.rs)
@@ -128,6 +129,7 @@ tsundoku/
 │   │   ├── models.rs         # struct Book, SeriesInfo, daftar nilai jenis/kepemilikan/status terbit
 │   │   ├── isbn.rs           # Rapikan & cek checksum ISBN
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
+│   │   ├── backup.rs         # Mesin backup lokal: sidik jari, snapshot terverifikasi, manifest.json, retensi, pengingat tutup + tes
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
 │   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
@@ -189,6 +191,12 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
 - `PRAGMA foreign_keys = ON` di setiap koneksi; dimatikan sementara selama migrasi.
 - **Seri** diubah lewat `commands::save_series` (command `update_series`): nama (nama yang dipakai seri lain ditolak; ganti huruf besar/kecil boleh), judul asli, jenis, status terbit, volume terakhir terbit, diikuti, sinopsis, catatan, dan **seluruh** genre (daftar kosong = tanpa genre). `get_series` mengembalikan `SeriesInfo` dengan `id`; `id` tidak ditulis ke file export (import mencocokkan seri lewat nama). `get_tags` = semua nama genre untuk saran.
 - **Form buku**: untuk volume seri yang sudah ada, jenis & genre **tidak dikirim** (diatur di Edit Seri); untuk buku lepas atau seri baru, jenis & genre dikirim dari form.
+- **Backup** (`backup.rs`, tahap 3): satu backup = sidik jari SHA-256 isi tabel data (urutan tetap; kunci `settings` berawalan `status.` tidak dihitung) → `VACUUM INTO` ke `<nama>.db.tmp` → verifikasi (`integrity_check` + sidik jari salinan = asli) → ganti nama → catat di `backup/manifest.json` (file, jenis, waktu, ukuran, sidik jari, jumlah buku & seri) → rapikan.
+  - Jenis: `otomatis_…` (saat dibuka, sekali sehari, dilewati kalau data sama dengan backup terakhir), `tutup_…` (tombol "Backup & tutup" di pengingat), `manual_…` (tombol "Backup sekarang", selalu dibuat). `sebelum-…` tetap lewat `data::backup_with_prefix`, tidak masuk manifest.
+  - Retensi: otomatis + tutup = semua dari 7 hari terakhir, terbaru per minggu 8 minggu (minggu ini + 7 sebelumnya), terbaru per bulan 24 bulan; manual 10; `sebelum-…` 10 per jenis. Hanya file di manifest dan `sebelum-<jenis>_<tanggal>….db` yang pernah dihapus; file lain (`books_….db` lama, `terhapus.jsonl`, `manifest.rusak.json`) tidak disentuh.
+  - Manifest rusak → disimpan sebagai `manifest.rusak.json`, mulai daftar baru. File backup yang dihapus manual hilang dari daftar. Sisa `*.db.tmp` dibersihkan saat aplikasi dibuka.
+  - Pengingat tutup: `onCloseRequested` → `flushDeletes` → `close_check` (sidik jari vs backup terakhir, ringkasan "2 buku ditambah, 1 diubah" dari perbandingan dengan file backup terakhir) → dialog Batal / Tutup tanpa backup / Backup & tutup. Kalau pemeriksaan gagal, jendela tetap tertutup.
+  - Command backup berjalan di thread terpisah (`with_db` + `spawn_blocking`). Menu Data menampilkan "Backup terakhir" + peringatan (belum ada backup / lebih dari 7 hari) dan "Periksa semua backup".
 - **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
@@ -323,6 +331,12 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Badge kepemilikan di kartu list & grid; di rak: label "Dipinjam", sampul wishlist/dijual dipudarkan
 - [x] Hapus sekali klik (form & list) + notifikasi "… dihapus · Batalkan (5)" di kiri bawah, ditumpuk per buku (`UndoToasts.tsx`)
 - [x] Tes: 21 lulus (baru: edit seri & genre, nama seri bentrok/isian salah ditolak, hapus tercatat di `terhapus.jsonl`); DB asli tetap lolos migrasi & export/import. Tampilan dicek lewat pratinjau browser dengan data salinan DB
+
+**Schema v2 tahap 3: mesin backup lokal**
+- [x] Modul `backup.rs` (detail di "Schema Database" → Backup); crate baru `sha2`
+- [x] Backup otomatis harian saat dibuka (setelah koleksi dimuat), pengingat saat ditutup (`CloseBackupDialog.tsx`), backup manual lewat mesin yang sama (`manual_…`, 10 terakhir; sebelumnya `books_…`, 5 terakhir)
+- [x] Menu Data: status backup terakhir + peringatan, "Periksa semua backup"
+- [x] Tes: 31 lulus (baru 10: sidik jari, lewati kalau sama, sekali sehari, sisa .tmp, ringkasan tutup, retensi 400 hari, sebelum-… per jenis, manifest/backup rusak, status); salinan DB asli: backup otomatis 56 buku terverifikasi
 - Belum (tahap 6 di `plan.md`): filter jenis/genre di toolbar, menu "Kelola genre", wishlist tidak dihitung di statistik, "Tambahkan kembali" dari `terhapus.jsonl`
 
 ---

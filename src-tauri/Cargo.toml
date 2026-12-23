@@ -25,4 +25,5 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 regex = "1"
 tauri-plugin-dialog = "2"
+sha2 = "0.10"
 

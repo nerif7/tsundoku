@@ -16,9 +16,6 @@ use std::path::{Path, PathBuf};
 
 /// Folder backup, dibuat di sebelah `books.db`.
 pub const BACKUP_DIR: &str = "backup";
-/// Backup manual (`books_*.db`) yang disimpan; yang lebih lama dihapus otomatis.
-/// Backup otomatis (sebelum migrasi / import) tidak ikut dihapus.
-pub const KEEP_MANUAL_BACKUPS: usize = 5;
 /// Versi format file export JSON. Naikkan kalau struktur file berubah.
 pub const EXPORT_FORMAT_VERSION: u32 = 2;
 
@@ -79,31 +76,12 @@ pub fn log_deleted(conn: &Connection, db_path: &Path, book: &Book) -> Result<(),
     writeln!(file, "{line}").map_err(|e| format!("Gagal menulis {DELETED_LOG}: {e}"))
 }
 
-/// Backup manual dari tombol "Backup sekarang", lalu hapus backup manual lama.
+/// Backup manual dari tombol "Backup sekarang" (selalu dibuat, lewat mesin backup:
+/// terverifikasi, tercatat di manifest, 10 backup manual terakhir disimpan).
 pub fn backup_manual(conn: &Connection, db_path: &Path) -> Result<PathBuf, String> {
-    let dest = backup_with_prefix(conn, db_path, "books")?;
-    prune_manual_backups(&backup_dir(db_path), KEEP_MANUAL_BACKUPS);
-    Ok(dest)
-}
-
-fn prune_manual_backups(dir: &Path, keep: usize) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut names: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("books_") && n.ends_with(".db"))
-                .unwrap_or(false)
-        })
-        .collect();
-    // Nama berisi tanggal (YYYY-MM-DD_HHMMSS), jadi urutan nama = urutan waktu.
-    names.sort();
-    if names.len() > keep {
-        for old in &names[..names.len() - keep] {
-            let _ = fs::remove_file(old);
-        }
-    }
+    let entry = crate::backup::create(conn, db_path, crate::backup::Kind::Manual, true)?
+        .ok_or("Backup manual tidak dibuat.")?;
+    Ok(backup_dir(db_path).join(entry.file))
 }
 
 // ---------------------------------------------------------------- export
@@ -684,18 +662,28 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn backup_manual_menyimpan_5_terakhir() {
+    fn backup_manual_menyimpan_10_terakhir() {
         let dir = temp_dir("backup");
         let db = dir.join("books.db");
         let conn = init_db(&db).unwrap();
         seed(&conn);
-        for _ in 0..7 {
+        for _ in 0..12 {
             backup_manual(&conn, &db).unwrap();
         }
-        let files: Vec<_> = fs::read_dir(backup_dir(&db)).unwrap().collect();
-        assert_eq!(files.len(), KEEP_MANUAL_BACKUPS);
+        let files: Vec<_> = fs::read_dir(backup_dir(&db))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("manual_"))
+            .collect();
+        assert_eq!(files.len(), crate::backup::KEEP_MANUAL);
+        assert_eq!(crate::backup::load_manifest(&db).entries.len(), crate::backup::KEEP_MANUAL);
         // file backup adalah database yang valid dengan isi yang sama
-        let latest = fs::read_dir(backup_dir(&db)).unwrap().map(|e| e.unwrap().path()).max().unwrap();
+        let latest = fs::read_dir(backup_dir(&db))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "db"))
+            .max()
+            .unwrap();
         let b = Connection::open(latest).unwrap();
         assert_eq!(b.query_row("SELECT COUNT(*) FROM books", [], |r| r.get::<_, i64>(0)).unwrap(), 4);
     }
