@@ -50,12 +50,15 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–6 ✅; tahap 7 uji akhir & rilis v0.4.0 sedang berjalan 2026-12-24: versi sudah 0.4.0 di branch).
-   - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
-   - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
-   - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
-   - Perlu diputuskan saat dikerjakan: jumlah yang disimpan (7?), lewati kalau koleksi kosong?, ada notifikasi atau diam?, tetap buat file kalau isi tidak berubah?, di mana pilihan folder kedua disimpan (file config di sebelah exe?).
-   - Sementara itu (saran ke user): sesekali Data → Export JSON lalu simpan ke cloud/flashdisk.
+2. ✅ ~~**Schema v2 + backup otomatis**~~ — **selesai 2026-12-24, rilis `v0.4.0`** (merge `feat/data-v2-backup` → `main`, commit `ecabf60`, tag `v0.4.0`, Release dipublish). Rincian per tahap di "Riwayat perubahan" (2026-12-17 s/d 2026-12-24) dan di `plan.md`.
+   - Terpasang di `E:\dist\Personal Library` sejak 2026-12-24 14:02: 56 buku lama sama persis dengan v1, backup otomatis & manual terunggah ke Cloudflare, 57/57 sampul lokal, pengaturan Cloudflare terisi.
+3. ⭐ **Tampilan Android (hanya melihat)** — **terpasang 2026-12-24** (branch `feat/android-viewer`, commit `c844c94`; belum di-merge ke `main`). Worker `tsundoku` di workers.dev dilindungi Access, sudah dibuka & dipasang di HP. Rincian di Progress 2026-12-24 dan Panduan Kerja → "Tampilan Android". Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
+   - Bentuk: halaman web (PWA) di Cloudflare Worker (static assets + binding R2) yang membaca R2 (`snapshot/tsundoku-terbaru.json`, `covers/`), dilindungi Cloudflare Access (login kode email, hanya user). HP tidak pernah memegang kunci R2.
+   - Bisa: cari judul/seri, rak per seri (dimiliki, terbit terakhir, volume berikutnya yang perlu dibeli), detail buku (sampul, ISBN, status, genre, kepemilikan), daftar wishlist & dipinjamkan, buka tanpa sinyal setelah pernah dibuka (service worker), keterangan "Data per …".
+   - Tidak bisa: tambah/edit/hapus apa pun (edit tetap di Windows), data real-time (hanya per unggahan terakhir dari Windows), backup/pulihkan/pengaturan, buka pertama kali tanpa internet.
+   - Ide nanti (tetap hanya melihat): pindai barcode ISBN dengan kamera untuk cek "sudah punya?".
+   - **Keputusan (2026-12-24, rincian di `plan.md` → "Keputusan tampilan Android")**: hosting **Cloudflare Worker** (static assets + binding R2, bukan Pages), login **kode email** (Access One-time PIN, hanya email user), tampilan **Washi versi HP**, pindai barcode **nanti**.
+   - Kode di folder `viewer/` (React + Tailwind + `wrangler.jsonc`); Worker hanya membaca `snapshot/tsundoku-terbaru.json` dan `covers/<hash>` dari R2; deploy `npx wrangler deploy` dari laptop, tanpa token di repo.
 
 ### Ditunda (keputusan user, 2026-12-14 & 2026-12-15)
 - **Genre per seri & statistik genre** — genre masih kosong di semua buku. Ide: isi sekali per seri, berlaku ke semua volumenya.
@@ -139,6 +142,11 @@ tsundoku/
 │   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
 │   ├── icons/icon-source.svg # Sumber ikon; semua icons/*.png, .ico, .icns dibuat darinya
 │   └── tauri.conf.json       # productName "Tsundoku", versi, jendela, bundle NSIS
+├── viewer/                   # Tampilan Android (PWA, hanya melihat), paket npm sendiri — lihat viewer/README.md
+│   ├── worker/index.ts       # Worker: /api/snapshot & /api/covers/<hash> dari R2 (binding), cek JWT Access
+│   ├── wrangler.jsonc        # Nama Worker `tsundoku`, assets ./dist, R2 `tsundoku`; tanpa rahasia
+│   ├── src/                  # React + Tailwind: data.ts (snapshot, salinan offline, rak, volume belum punya, cari), router.ts, screens/
+│   └── public/               # sw.js (offline), manifest, ikon PWA (dari icon-source.svg)
 ├── README.md
 └── CLAUDE.md
 ```
@@ -385,9 +393,23 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Build rilis 0.4.0 diuji 2026-12-24, dicek dengan skrip terhadap `sebelum-migrasi-v1` folder harian:
   - Uji A (`E:\dist\uji-v040`, dari v1): migrasi ke v2, 56 buku dengan semua kolom sama persis, integrity ok; `sebelum-migrasi-v1` = v1 persis; backup `otomatis` (56 buku) dan `tutup` (56 buku + sampul) utuh dan tercatat di manifest; 56/56 sampul tersimpan (sebagian kini AVIF dari Gramedia), nama file cocok dengan isi DB
   - Uji B (`E:\dist\uji-kosong`, folder kosong → Pulihkan dari Cloudflare): tidak ada backup otomatis untuk koleksi kosong; `sebelum-pulihkan` 0 buku; hasil pulihkan 56 buku (backup dari DB dev; satu-satunya beda `updated_at` satu buku yang memang diedit di dev); 56/56 sampul diambil dari R2 dan hash isinya cocok dengan namanya; pengaturan cloud ikut terpulihkan dari backup
-- [ ] Merge ke `main`, tag `v0.4.0`, Release; pasang di folder harian (isi ulang Account ID & bucket Cloudflare di sana)
+- [x] Merge ke `main` (`ecabf60`), tag `v0.4.0`, Release dipublish; terpasang di folder harian 2026-12-24 14:02 (56 buku lama sama persis, backup terunggah, 57/57 sampul, Cloudflare terisi)
 
 - Ditunda (bukan bagian v0.4.0): daftar backup bertanggal di dialog pulihkan lokal (sekarang pemilih file yang dibuka di folder backup), folder kedua lokal (D8 opsional), "Tambah ke wishlist" dari slot "+ Vol. N" di rak
+
+### 2026-12-24 — tampilan Android (branch `feat/android-viewer`)
+- [x] Keputusan user dicatat (Worker, kode email, Washi HP, barcode nanti) → commit di branch
+- [x] Pratinjau 3 layar HP (Rak, Detail seri, Detail buku) dengan data asli → user: "sudah cocok"
+- [x] Folder `viewer/` (paket npm sendiri, versi 0.1.0):
+  - Worker: hanya `GET/HEAD` `/api/snapshot` dan `/api/covers/<sha256>.<jpg|png|webp|gif|avif>` (nama lain ditolak); halaman lain dilayani Workers Assets. Cek JWT Access (RS256, kunci dari `<team>/cdn-cgi/access/certs`, `iss`, `aud`, `exp`, email) di setiap `/api`; tanpa secret `ACCESS_*` semua `/api` ditolak 503. `preview_urls` dimatikan
+  - Layar: Rak (tab Semua/Belum dibaca/Sedang, rak per seri, kotak "Vol. N belum punya"/"Vol. N berikut"), Semua buku (filter status, dipinjamkan, dilepas), Wishlist ("Belum punya" per seri yang diikuti + buku wishlist), Detail seri, Detail buku (ISBN besar + Salin), cari (judul/seri/penulis/penerbit/genre/ISBN). Terang/gelap ikut HP
+  - Offline: salinan snapshot di Cache Storage (`tsundoku-data-v1`), service worker menyimpan halaman/JS/CSS/font sejak dipasang dan sampul yang pernah tampil; keterangan "Data per …" (titik kuning + pesan kalau offline/login habis, tombol "Masuk lagi")
+- [x] Uji: `npm run build` (tsc 3 config) lolos; `wrangler dev` dengan R2 lokal berisi snapshot dari `export_json` asli (56 buku) + 56 sampul: tanpa secret 503, POST 405; JWT tiruan: sah 200 (header & cookie), email/aud/iss lain, kedaluwarsa, tanda tangan palsu, kid asing → 401; nama sampul aneh/`..` → 400/404; screenshot 390×844 terang & gelap, cari judul & ISBN, offline setelah dibuka sekali (halaman + sampul tampil)
+- [x] CI: job baru `viewer` (npm ci + build di `viewer/`)
+- Catatan: sampul dikirim ukuran asli (total 17 MB untuk 56 sampul, terbesar ±2 MB); dimuat per layar (lazy) dan disimpan di HP setelah tampil sekali. Thumbnail bisa ditambah nanti kalau terasa berat di data seluler
+- [x] Deploy (2026-12-24, Node 26 — Wrangler butuh Node ≥ 22.19): Worker `tsundoku` di subdomain workers.dev akun (subdomain sengaja tidak diganti karena dipakai juga Worker lain, `vg-collection-sync`); bindings `BUCKET` (R2 `tsundoku`) dan `ASSETS`; Previews mati
+- [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
+- [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
 
 ---
 
@@ -405,12 +427,25 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - **Ikon UI**: tambahkan di `src/components/icons.tsx`, jangan pakai emoji atau simbol teks (×, ▾, ☰).
 - **Ikon**: sumbernya `src-tauri/icons/icon-source.svg`. Setelah mengubahnya, jalankan `npx tauri icon src-tauri/icons/icon-source.svg`, hapus folder `android/` & `ios/` yang ikut dibuat, lalu salin SVG ke `public/icon.svg` (favicon, tanpa baris komentar). Logo di header adalah komponen `Logo.tsx` yang warnanya ikut tema, jadi ubah juga bentuknya di sana kalau ikonnya diganti.
 - **CI & rilis** (`.github/workflows/`):
-  - `ci.yml` jalan di setiap push (semua branch) dan pull request, di Ubuntu: `npm ci` → `node scripts/check-version.mjs` → `npm run build` (termasuk `tsc`) → `cargo test`. Merge ke `main` hanya kalau hijau.
+  - `ci.yml` jalan di setiap push (semua branch) dan pull request, di Ubuntu: `npm ci` → `node scripts/check-version.mjs` → `npm run build` (termasuk `tsc`) → `cargo test`; job kedua `viewer`: `npm ci` + `npm run build` di `viewer/`. Merge ke `main` hanya kalau hijau.
   - `release.yml`: push tag `vX.Y.Z` → build `tsundoku.exe` portable di Windows (`--no-bundle`, tanpa installer) → **draft** release berisi `tsundoku.exe` + `tsundoku.exe.sha256` dan petunjuk memperbarui. Isi bagian "Perubahan", lalu Publish manual. Bisa juga dijalankan manual (Actions → Release → Run workflow, isi tag yang sudah ada).
   - Urutan rilis: naikkan versi di 5 file → `node scripts/check-version.mjs` → commit → merge ke `main` → `git tag -a vX.Y.Z -m "…"` → `git push origin vX.Y.Z`.
   - `scripts/check-version.mjs` membaca dari folder kerja; tanpa argumen = semua versi seragam, dengan tag (`v0.4.0`) = semua harus 0.4.0.
   - Folder `.github/workflows/` tidak bisa ditulis lewat sesi jarak jauh: file workflow baru/berubah dikirim ke user untuk disalin manual.
-- **Rahasia**: repo ini **public**. Token (mis. Cloudflare R2) tidak pernah ditulis ke file di repo, ke tabel `settings`, atau ke tes; simpan di Windows Credential Manager. `.gitignore` sudah mengabaikan `.env*`, `*.pem`, `*.key`, `*secret*.json`, `*credentials*.json`, `*.db`, `backup/`, `covers/`.
+- **Rahasia**: repo ini **public**. Token (mis. Cloudflare R2) tidak pernah ditulis ke file di repo, ke tabel `settings`, atau ke tes; simpan di Windows Credential Manager. `.gitignore` sudah mengabaikan `.env*`, `*.pem`, `*.key`, `*secret*.json`, `*credentials*.json`, `*.db`, `backup/`, `covers/`, `.wrangler/`, `.dev.vars*`, `viewer/dev-data/`. Secret Worker (`ACCESS_*`) hanya lewat `npx wrangler secret put`.
+- **Tampilan Android (`viewer/`)**: paket npm terpisah (tidak ikut `npm ci`/build aplikasi Windows; versinya sendiri, tidak dicek `check-version.mjs`).
+  - Coba lokal: `cd viewer` → `npm install` → `npm run dev` (data dari `viewer/dev-data/`: `tsundoku-terbaru.json` hasil Export JSON + folder `covers/`; folder ini diabaikan git). Worker asli lokal: `npm run preview` dengan `.dev.vars` berisi `ALLOW_LOCAL=1` (hanya berlaku di localhost, tidak pernah ikut deploy).
+  - Deploy dari laptop: `npx wrangler login` (sekali, lewat browser) → `npm run deploy` → alamat `https://tsundoku.<subdomain>.workers.dev`.
+  - Access (sekali, menu dashboard per 2026-12-24):
+    - Workers & Pages → Worker `tsundoku` → tab **Security** → **Enable access** → **All traffic**, sesi 7 hari → Apply.
+    - Zero Trust → Integrations → **Identity providers**: One-time PIN harus ada (bawaan).
+    - Zero Trust → Access controls → **Applications** → `tsundoku - Cloudflare Workers`: tab **Policies** → kebijakan Allow, Include → **Emails** (bukan "Email domain"/"Emails ending in": domain `gmail.com` membuka akses ke semua akun Gmail) = email user; tab **Login methods** → tambahkan **One-time PIN** → Save.
+    - **AUD Tag**: halaman aplikasi yang sama, bagian "Application Audience (AUD) Tag" (64 karakter hex tanpa tanda hubung; bukan Policy ID/Application ID). Team domain: Zero Trust → Settings → Team domain (`https://<tim>.cloudflareaccess.com`).
+  - Secret Worker (diketik di terminal, tidak pernah ke repo/chat): `npx wrangler secret put ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_EMAIL`. Tanpa ketiganya semua `/api` menjawab 503.
+  - Di HP: buka alamatnya di Chrome → login kode email → menu ⋮ → Tambahkan ke layar utama / Instal aplikasi. Data berganti setiap aplikasi Windows mengunggah ke Cloudflare (buka aplikasi / backup manual / Backup & tutup); ketuk "Data per …" di HP untuk memuat ulang.
+  - Cabut akses (mis. HP hilang): Zero Trust → Team & Resources → Users → cabut sesi, atau ubah kebijakan aplikasi. `npx wrangler logout` hanya mencabut izin deploy di laptop; viewer, secret, dan Access tetap jalan.
+  - Jangan tulis alamat workers.dev, email, team domain, AUD, atau Account ID ke repo (repo public).
+  - Warna: token di `viewer/src/index.css` disalin dari `src/index.css`; kalau tema Windows berubah, salin ulang bagian token.
 - **Versi**: ubah di `tauri.conf.json`, `Cargo.toml`, dan `package.json` (+ `package-lock.json`) bersamaan, lalu beri tag git `vX.Y.Z` pada commit-nya. Header membaca versi lewat `getVersion()` (dari `tauri.conf.json`), jadi di browser biasa (`npm run dev` tanpa Tauri) versi tidak tampil.
 - **Line ending**: file di repo disimpan LF (kecuali yang lama). Peringatan "LF will be replaced by CRLF" di Windows aman diabaikan.
 - **Database standalone (dipakai sehari-hari)**: `E:\dist\Personal Library\books.db`, di sebelah exe aplikasi (`tsundoku.exe`; sebelum 2026-12-15 `tauri-app.exe`). Update = timpa exe saja, jangan hapus folder. `books.db` dicari di folder exe, jadi nama exe bebas diganti asal foldernya sama. Ubah data hanya saat aplikasi tertutup, dan simpan salinan sebelumnya.

@@ -39,3 +39,8 @@ secrets/
 *.db
 backup/
 covers/
+
+# Tampilan Android (viewer/): data uji lokal dan file lokal Wrangler
+viewer/dev-data/
+.wrangler/
+.dev.vars*

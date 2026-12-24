@@ -1,0 +1,23 @@
+// Konfigurasi Worker tampilan Android. Tidak ada token atau rahasia di file ini:
+// - deploy memakai login `npx wrangler login` di laptop;
+// - ACCESS_TEAM_DOMAIN, ACCESS_AUD, ACCESS_EMAIL diisi dengan `npx wrangler secret put`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tsundoku",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Hanya /api lewat kode Worker; halaman dan JS dilayani langsung.
+    "run_worker_first": ["/api/*"]
+  },
+  "r2_buckets": [
+    // Bucket yang sama dengan sinkron di aplikasi Windows. Worker hanya membaca.
+    { "binding": "BUCKET", "bucket_name": "tsundoku" }
+  ],
+  "workers_dev": true,
+  // URL pratinjau per versi dimatikan: cukup satu alamat yang dijaga Access.
+  "preview_urls": false
+}
