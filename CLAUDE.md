@@ -52,7 +52,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
 2. ✅ ~~**Schema v2 + backup otomatis**~~ — **selesai 2026-12-24, rilis `v0.4.0`** (merge `feat/data-v2-backup` → `main`, commit `ecabf60`, tag `v0.4.0`, Release dipublish). Rincian per tahap di "Riwayat perubahan" (2026-12-17 s/d 2026-12-24) dan di `plan.md`.
    - Terpasang di `E:\dist\Personal Library` sejak 2026-12-24 14:02: 56 buku lama sama persis dengan v1, backup otomatis & manual terunggah ke Cloudflare, 57/57 sampul lokal, pengaturan Cloudflare terisi.
-3. ⭐ **Tampilan Android (hanya melihat)** — **terpasang 2026-12-24** (branch `feat/android-viewer`, commit `c844c94`; belum di-merge ke `main`). Worker `tsundoku` di workers.dev dilindungi Access, sudah dibuka & dipasang di HP. Rincian di Progress 2026-12-24 dan Panduan Kerja → "Tampilan Android". Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
+3. ⭐ **Tampilan Android (hanya melihat)** — **terpasang 2026-12-24** (dari branch `feat/android-viewer`, di-merge ke `main` 2026-12-24 sebagai `07022bb`; branch sudah dihapus). Worker `tsundoku` di workers.dev dilindungi Access, sudah dibuka & dipasang di HP. Rincian di Progress 2026-12-24 dan Panduan Kerja → "Tampilan Android". Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
    - Bentuk: halaman web (PWA) di Cloudflare Worker (static assets + binding R2) yang membaca R2 (`snapshot/tsundoku-terbaru.json`, `covers/`), dilindungi Cloudflare Access (login kode email, hanya user). HP tidak pernah memegang kunci R2.
    - Bisa: cari judul/seri, rak per seri (dimiliki, terbit terakhir, volume berikutnya yang perlu dibeli), detail buku (sampul, ISBN, status, genre, kepemilikan), daftar wishlist & dipinjamkan, buka tanpa sinyal setelah pernah dibuka (service worker), keterangan "Data per …".
    - Tidak bisa: tambah/edit/hapus apa pun (edit tetap di Windows), data real-time (hanya per unggahan terakhir dari Windows), backup/pulihkan/pengaturan, buka pertama kali tanpa internet.
@@ -415,7 +415,7 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 
 ## Panduan Kerja (untuk Claude & developer)
 
-- **Bahasa**: UI dan CLAUDE.md dalam Bahasa Indonesia; README.md dalam bahasa Inggris.
+- **Bahasa**: UI dan CLAUDE.md dalam Bahasa Indonesia; README.md dalam bahasa Inggris (diperbarui menyeluruh untuk v0.4.0 + viewer pada 2026-12-24; perbarui setiap ada fitur yang terlihat pengguna).
 - **Database dev**: `src-tauri/target/debug/books.db` (folder yang sama dengan `.exe` dev). Backup dulu sebelum menjalankan versi yang membawa migrasi.
 - **Migrasi schema**: tambah blok `if version < N { ... }` di `db.rs` → `migrate`, dalam transaksi. Jangan ubah `CREATE TABLE` v0. Uji migrasi terhadap salinan DB asli, termasuk menjalankannya dua kali.
 - **Deteksi seri** ada di dua tempat yang harus selalu sama: `src-tauri/src/series.rs` (migrasi) dan `src/lib/series.ts` (form). Pola yang dikenali: `Vol. N`, `Volume N`, `Ep. N`, atau angka 1–3 digit (boleh desimal) setelah nama seri yang diikuti spasi, `:`, `-`, atau akhir judul. Unit test ada di `series.rs`.
