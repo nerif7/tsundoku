@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { coverSrc } from "../lib/dataApi";
 
 const placeholderColors = ["bg-cover-1", "bg-cover-2", "bg-cover-3", "bg-cover-4"];
 
@@ -10,6 +11,8 @@ export function colorFor(title: string) {
 
 interface Props {
   url?: string;
+  /** Nama file sampul lokal di `covers\` (dipakai lebih dulu daripada `url`). */
+  file?: string | null;
   title: string;
   className?: string;
   /** Ukuran huruf inisial di sampul pengganti. */
@@ -20,21 +23,25 @@ interface Props {
 }
 
 /**
- * Sampul buku. Tanpa gambar (atau gambarnya gagal dimuat) → sampul pengganti
- * berwarna dengan inisial judul, warnanya tetap untuk judul yang sama.
+ * Sampul buku: file lokal → link asli → sampul pengganti berwarna dengan inisial judul
+ * (warnanya tetap untuk judul yang sama). Kalau satu sumber gagal dimuat, pindah ke berikutnya.
  */
-export function Cover({ url, title, className = "", initialClass = "text-2xl", imgClassName = "", label }: Props) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [url]);
+export function Cover({ url, file, title, className = "", initialClass = "text-2xl", imgClassName = "", label }: Props) {
+  const sources = [file ? coverSrc(file) : null, url || null].filter((s): s is string => !!s);
+  const key = sources.join("|");
+  const [failedCount, setFailedCount] = useState(0);
+  useEffect(() => setFailedCount(0), [key]);
+  const src = sources[failedCount];
 
-  if (url && !failed) {
+  if (src) {
     return (
       <div className={`overflow-hidden bg-sunken ${className}`}>
         <img
-          src={url}
+          key={src}
+          src={src}
           alt=""
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={() => setFailedCount((n) => n + 1)}
           className={`w-full h-full object-cover ${imgClassName}`}
         />
       </div>

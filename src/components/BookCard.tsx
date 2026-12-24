@@ -24,7 +24,7 @@ export function BookCard({ book, onEdit }: Props) {
         aria-label={`Edit ${book.title}`}
         className="shrink-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
-        <Cover url={book.cover_url} title={book.title} className="w-16 h-24 rounded-md" />
+        <Cover url={book.cover_url} file={book.cover_file} title={book.title} className="w-16 h-24 rounded-md" />
       </button>
 
       <div className="flex-1 min-w-0 flex flex-col gap-1 py-0.5">

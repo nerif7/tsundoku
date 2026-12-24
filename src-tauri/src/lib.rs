@@ -1,5 +1,6 @@
 mod backup;
 mod cloud;
+mod covers;
 mod commands;
 mod data;
 mod isbn;
@@ -16,6 +17,25 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Sampul lokal: `cover://localhost/<hash>.<ext>` (Windows: `http://cover.localhost/…`).
+        // Hanya nama berpola hash di folder `covers\` yang dilayani, tidak ada path lain.
+        .register_uri_scheme_protocol("cover", |ctx, request| {
+            use tauri::http::{Response, StatusCode};
+            let name = request.uri().path().trim_start_matches('/').to_string();
+            let not_found = || Response::builder().status(StatusCode::NOT_FOUND).body(Vec::new()).unwrap();
+            if !covers::is_valid_name(&name) {
+                return not_found();
+            }
+            let Some(path) = ctx.app_handle().try_state::<DbPath>() else { return not_found() };
+            match std::fs::read(covers::covers_dir(&path.0).join(&name)) {
+                Ok(bytes) => Response::builder()
+                    .header("Content-Type", covers::content_type(&name))
+                    .header("Cache-Control", "max-age=31536000, immutable")
+                    .body(bytes)
+                    .unwrap(),
+                Err(_) => not_found(),
+            }
+        })
         .setup(|app| {
             let db_dir = std::env::current_exe()
                 .ok()
@@ -44,6 +64,8 @@ pub fn run() {
             commands::close_check,
             commands::backup_on_close,
             commands::check_backups,
+            commands::cache_cover,
+            commands::cache_missing_covers,
             commands::cloud_info,
             commands::cloud_save,
             commands::cloud_clear,

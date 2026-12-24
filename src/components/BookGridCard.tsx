@@ -24,6 +24,7 @@ export function BookGridCard({ book, onEdit }: Props) {
         )}
         <Cover
           url={book.cover_url}
+          file={book.cover_file}
           title={book.title}
           className="aspect-[2/3]"
           initialClass="text-4xl"

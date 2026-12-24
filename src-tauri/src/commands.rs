@@ -1,5 +1,6 @@
 use crate::backup::{self, BackupEntry, BackupStatus, CheckResult, CloseCheck};
 use crate::cloud::{self, CloudInfo, RemoteBackup, SyncResult};
+use crate::covers::{self, CacheResult};
 use crate::data::{self, BackupInfo, ImportPreview, ImportResult, RestoreResult};
 use crate::isbn;
 use crate::models::{Book, SeriesInfo, KINDS, OWNERSHIPS, SERIES_STATUSES};
@@ -284,6 +285,10 @@ pub(crate) fn save_book(conn: &Connection, book: &Book, id: Option<i64>) -> Resu
     let ownership = clean(&book.ownership);
     let loaned_to = if ownership.as_deref() == Some("loaned") { clean(&book.loaned_to) } else { None };
 
+    // Sampul lokal: `cover_file` = "" dari form berarti "hapus sampul". Kalau link sampul
+    // diganti, file lokal lama dilepas (sampul baru diunduh oleh `covers`).
+    let clear_cover = book.cover_file.as_deref() == Some("");
+
     let id = match id {
         None => {
             conn.execute(
@@ -314,14 +319,17 @@ pub(crate) fn save_book(conn: &Connection, book: &Book, id: Option<i64>) -> Resu
                         language=COALESCE(?15, language),
                         ownership=COALESCE(?16, ownership),
                         loaned_to=CASE WHEN ?16 IS NULL THEN loaned_to ELSE ?17 END,
-                        cover_file=COALESCE(?18, cover_file),
+                        cover_file=CASE
+                            WHEN ?20 THEN NULL
+                            WHEN cover_url IS ?7 THEN COALESCE(?18, cover_file)
+                            ELSE ?18 END,
                         updated_at=CURRENT_TIMESTAMP
                      WHERE id=?19",
                     params![
                         isbn, book.title.trim(), book.author, book.publisher, book.year, book.pages,
                         book.cover_url, book.description, book.status, book.rating, book.notes,
                         series_id, book.volume, book_kind, clean(&book.language), ownership, loaned_to,
-                        clean(&book.cover_file), id
+                        clean(&book.cover_file), id, clear_cover
                     ],
                 )
                 .map_err(e)?;
@@ -472,6 +480,71 @@ pub async fn backup_on_close(app: AppHandle) -> Result<Option<BackupEntry>, Stri
 #[tauri::command]
 pub async fn check_backups(app: AppHandle) -> Result<Vec<CheckResult>, String> {
     with_db(app, |_, path| Ok(backup::check_all(path))).await
+}
+
+// ---------------------------------------------------------------- sampul lokal
+
+/// Simpan sampul satu buku ke `covers\` (dipanggil setelah buku disimpan). Mengembalikan
+/// buku yang sudah diperbarui, atau `None` kalau tidak ada yang perlu dikerjakan.
+#[tauri::command]
+pub async fn cache_cover(app: AppHandle, id: i64) -> Result<Option<Book>, String> {
+    let r = cache_covers(app.clone(), Some(id)).await?;
+    if r.saved == 0 {
+        if let Some(reason) = r.failed.first() {
+            return Err(format!("Sampul tidak tersimpan lokal: {reason}"));
+        }
+        return Ok(None);
+    }
+    with_db(app, move |conn, _| get_book_by_id(conn, id).map(Some)).await
+}
+
+/// "Unduh semua sampul": semua buku yang belum punya file sampul lokal, satu per satu.
+#[tauri::command]
+pub async fn cache_missing_covers(app: AppHandle) -> Result<CacheResult, String> {
+    cache_covers(app, None).await
+}
+
+/// Database hanya dikunci saat membaca daftar dan mencatat hasil, tidak selama mengunduh.
+async fn cache_covers(app: AppHandle, only_id: Option<i64>) -> Result<CacheResult, String> {
+    let (jobs, cloud_client) = with_db(app.clone(), move |conn, path| {
+        let jobs = covers::jobs(conn, path, only_id)?;
+        let client = match (cloud::load_config(conn)?, cloud::load_keys().ok().flatten()) {
+            (Some(cfg), Some(keys)) if jobs.iter().any(|j| j.cover_file.is_some()) => Some(cloud::Client::new(&cfg, keys)),
+            _ => None,
+        };
+        Ok((jobs, client))
+    })
+    .await?;
+    let mut result = CacheResult::default();
+    for (i, job) in jobs.into_iter().enumerate() {
+        if i > 0 {
+            // Jeda pendek supaya tidak membanjiri server gambar.
+            tokio_sleep(300).await;
+        }
+        let path = app.state::<DbPath>().0.clone();
+        let client = cloud_client.as_ref().map(|c| c.clone());
+        let j = job.clone();
+        let fetched = tauri::async_runtime::spawn_blocking(move || covers::fetch(&j, &path, client.as_ref()))
+            .await
+            .map_err(|e| e.to_string())?;
+        match fetched {
+            Ok(name) => {
+                let job2 = job.clone();
+                if with_db(app.clone(), move |conn, _| covers::apply(conn, &job2, &name)).await? {
+                    result.saved += 1;
+                }
+            }
+            Err(reason) => result.failed.push(format!("{}: {reason}", job.title)),
+        }
+    }
+    if only_id.is_none() {
+        with_db(app, |conn, path| covers::prune_unused(conn, path)).await?;
+    }
+    Ok(result)
+}
+
+async fn tokio_sleep(ms: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
 }
 
 // ---------------------------------------------------------------- Cloudflare R2

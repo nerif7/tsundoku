@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
-import { autoBackup, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
+import { autoBackup, cacheMissingCovers, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
 import { CloseBackupDialog } from "./components/CloseBackupDialog";
 import type { Book, BookFormData } from "./types";
 import { errorMessage, findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
@@ -22,7 +22,7 @@ import { Logo } from "./components/Logo";
 import { BooksIcon, CloseIcon, PlusIcon } from "./components/icons";
 
 export default function App() {
-  const { fetchBooks, loading, error, clearError, books: allBooks, series: seriesInfo, flushDeletes } = useBookStore();
+  const { fetchBooks, reloadBooks, loading, error, clearError, books: allBooks, series: seriesInfo, flushDeletes } = useBookStore();
   // Seri yang sedang diedit di dialog Edit Seri.
   const [editSeriesName, setEditSeriesName] = useState<string | null>(null);
   const editSeries = findSeries(seriesInfo, editSeriesName);
@@ -98,12 +98,15 @@ export default function App() {
   useEffect(() => {
     fetchBooks()
       .then(() => autoBackup())
-      .then(
-        // Unggah antrean ke Cloudflare di latar belakang. Gagal (mis. offline) tidak
-        // diberitahukan di sini: statusnya terlihat di menu Data dan dicoba lagi nanti.
-        () => cloudSync().catch(() => {}),
-        (e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }),
-      );
+      .catch((e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }))
+      // Sampul yang belum tersimpan lokal (buku baru saat offline, setelah pulihkan, ...).
+      .then(() => cacheMissingCovers())
+      .then((r) => (r.saved > 0 ? reloadBooks() : undefined))
+      .catch(() => {})
+      // Unggah antrean ke Cloudflare di latar belakang. Gagal (mis. offline) tidak
+      // diberitahukan di sini: statusnya terlihat di menu Data dan dicoba lagi nanti.
+      .then(() => cloudSync())
+      .catch(() => {});
   }, []);
 
   function openAdd(initial?: Partial<BookFormData>) {

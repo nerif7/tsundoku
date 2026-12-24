@@ -91,6 +91,7 @@ function ShelfBook({ book, colorKey, label, onEdit }: {
       }`}>
         <Cover
           url={book.cover_url}
+          file={book.cover_file}
           title={colorKey}
           label={label}
           className="w-full h-full rounded-[2px_3px_3px_2px] shadow-[0_1px_3px_rgb(0_0_0/0.25)]"

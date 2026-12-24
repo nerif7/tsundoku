@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Book } from "../types";
 
 // Pembungkus command backup / export / import di `src-tauri/src/commands.rs`.
 
@@ -94,7 +95,26 @@ export interface CloudInfo {
 export interface SyncResult {
   uploaded: number;
   deleted: number;
+  /** Sampul baru yang diunggah. */
+  covers: number;
 }
+
+// ---- Sampul lokal (`covers\` di sebelah books.db)
+
+export interface CacheResult {
+  saved: number;
+  /** "Judul: alasan" */
+  failed: string[];
+}
+
+/** URL untuk file sampul lokal (protokol `cover://`, dilayani sisi Rust). */
+export const coverSrc = (file: string) => convertFileSrc(file, "cover");
+
+/** Simpan sampul satu buku ke lokal; buku terbaru, atau null kalau tidak ada yang perlu. */
+export const cacheCover = (id: number) => invoke<Book | null>("cache_cover", { id });
+
+/** "Unduh semua sampul" yang belum tersimpan lokal. */
+export const cacheMissingCovers = () => invoke<CacheResult>("cache_missing_covers");
 
 export interface RemoteBackup {
   key: string;

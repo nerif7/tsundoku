@@ -32,6 +32,8 @@ interface BookStore {
   clearError: () => void;
   addBook: (book: Omit<Book, "id">) => Promise<void>;
   updateBook: (book: Book) => Promise<void>;
+  /** Muat ulang daftar buku tanpa tampilan "Memuat…". */
+  reloadBooks: () => Promise<void>;
   /** Muat ulang daftar seri & genre tanpa tampilan "Memuat…". */
   refreshMeta: () => Promise<void>;
   /** Simpan seri (melempar error ke pemanggil), lalu muat ulang buku & seri. */
@@ -67,6 +69,14 @@ export const useBookStore = create<BookStore>((set, get) => {
         error: `Gagal menghapus "${pending.book.title}": ${errorMessage(e)}`,
       }));
     }
+  }
+
+  /** Simpan sampul buku ini ke `covers\` tanpa menunggu; buku di daftar diganti setelah selesai. */
+  function cacheCoverInBackground(book: Book) {
+    if (book.id == null || book.cover_file || !book.cover_url) return;
+    invoke<Book | null>("cache_cover", { id: book.id })
+      .then((b) => b && set((s) => ({ books: s.books.map((x) => (x.id === b.id ? b : x)) })))
+      .catch(() => {}); // gagal (mis. offline): dicoba lagi saat aplikasi dibuka berikutnya
   }
 
   return {
@@ -110,6 +120,7 @@ export const useBookStore = create<BookStore>((set, get) => {
     const added = await invoke<Book>("add_book", { book });
     set((s) => ({ books: [added, ...s.books] }));
     await get().refreshMeta();
+    cacheCoverInBackground(added);
   },
   updateBook: async (book) => {
     const updated = await invoke<Book>("update_book", { book });
@@ -117,6 +128,16 @@ export const useBookStore = create<BookStore>((set, get) => {
       books: s.books.map((b) => (b.id === updated.id ? updated : b)),
     }));
     await get().refreshMeta();
+    cacheCoverInBackground(updated);
+  },
+  reloadBooks: async () => {
+    try {
+      const books = await invoke<Book[]>("get_books");
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      set({ books: books.filter((b) => !hidden.has(b.id)) });
+    } catch (e) {
+      set({ error: `Gagal memuat ulang koleksi: ${errorMessage(e)}` });
+    }
   },
   refreshMeta: async () => {
     try {

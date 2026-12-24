@@ -27,6 +27,7 @@ regex = "1"
 tauri-plugin-dialog = "2"
 sha2 = "0.10"
 hmac = "0.12"
+base64 = "0.22"
 ureq = "2"
 keyring = { version = "3", features = ["windows-native"] }
 

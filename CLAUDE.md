@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅; tahap 4 unggah ke Cloudflare R2 ✅ 2026-12-24; berikutnya tahap 5 sampul lokal).
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅ `b3c3b10`; tahap 4 Cloudflare R2 ✅; tahap 5 sampul lokal ✅ 2026-12-24; berikutnya tahap 6 tampilan & sisa fitur, lalu tahap 7 uji & rilis v0.4.0).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -132,6 +132,7 @@ tsundoku/
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
 │   │   ├── backup.rs         # Mesin backup lokal: sidik jari, snapshot terverifikasi, manifest.json, retensi, pengingat tutup + tes
 │   │   ├── cloud.rs          # Cloudflare R2: SigV4, klien S3 (put/get/delete/list), sync antrean, retensi di R2, kunci di Credential Manager + tes
+│   │   ├── covers.rs         # Sampul lokal: unduh/dekode, cek jenis gambar, simpan covers\<sha256>.<ext>, rapikan yang tak terpakai + tes
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
 │   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
@@ -205,6 +206,12 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
   - Kapan: setelah backup otomatis saat dibuka (diam-diam; gagal = tetap di antrean), setelah "Backup sekarang", di "Backup & tutup" (paling lama 15 detik, lalu jendela tetap ditutup), dan "Unggah sekarang". `MANIFEST_LOCK` di `backup.rs` mencegah backup dan unggah menulis manifest bersamaan.
   - Menu Data: status "Cloudflare: N belum terunggah / terunggah …", peringatan kalau tertunda > 3 hari, "Cloudflare R2…" (pengaturan + Simpan & uji), "Unggah sekarang", "Pulihkan dari Cloudflare…" (unduh ke folder temp `tsundoku-dari-cloud`, lalu dialog Pulihkan yang biasa).
   - Tes ujung-ke-ujung (diabaikan bawaan): `moto_server -p 5055` lalu `TSUNDOKU_S3_TEST_URL=http://localhost:5055 cargo test s3_tiruan -- --ignored`.
+- **Sampul lokal** (`covers.rs`, tahap 5): file di `covers\<sha256 isi>.<jpg|png|webp|gif|avif>` di sebelah `books.db`; `books.cover_file` = nama file, `books.cover_url` tetap link aslinya (sumber). Jenis gambar dicek dari byte pertamanya (HTML yang menyamar ditolak; pesan error menyebut isinya, mis. "halaman HTML" atau awal file dalam hex), maksimal 5 MB, unduhan 10 detik, header `Accept` meniru browser.
+  - Tampil lewat protokol `cover://localhost/<nama>` (Windows: `http://cover.localhost/<nama>`, dibuat `convertFileSrc(file, "cover")`), didaftarkan di `lib.rs`; hanya nama berpola hash yang dilayani. Urutan di `Cover.tsx`: file lokal → link asli → sampul pengganti.
+  - Sumber saat mengisi: `covers/<cover_file>` di R2 (file hilang, mis. setelah pulihkan) → `cover_url` `data:` (didekode, lalu `cover_url` dikosongkan) → link http(s). Hasil dicatat hanya kalau `cover_url`/`cover_file` belum diubah sejak mulai; `updated_at` tidak diubah.
+  - `save_book`: link sampul diganti → `cover_file` dilepas; `cover_file = ""` dari form = hapus sampul.
+  - Kapan: setelah buku disimpan (`cache_cover`, latar belakang), saat aplikasi dibuka (`cache_missing_covers`, setelah backup otomatis dan sebelum unggah), dan "Unduh semua sampul" di menu Data. File tak terpakai lebih dari 90 hari dihapus. Di R2, `covers/` hanya bertambah (sampul baru per hash), tidak pernah dihapus otomatis.
+  - Tes ujung-ke-ujung unduhan (diabaikan bawaan): server HTTP tiruan, `TSUNDOKU_HTTP_TEST_URL=http://127.0.0.1:5066 cargo test http_tiruan -- --ignored`.
 - **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
@@ -352,6 +359,13 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Dialog Cloudflare R2, status & item cloud di menu Data, unggah saat dibuka / backup manual / Backup & tutup, Pulihkan dari Cloudflare
 - [x] Tes: 35 lulus (baru: tanda tangan = botocore, XML daftar objek, validasi pengaturan, format waktu) + uji ujung-ke-ujung terhadap S3 tiruan (moto): unggah, retensi di R2, objek lain tidak disentuh, isi unduhan sama persis, antrean, daftar pulihkan, bucket salah
 - Belum diuji dengan R2 asli dan Credential Manager asli (butuh token dari user)
+
+**Schema v2 tahap 5: sampul lokal** (2026-12-24)
+- [x] Modul `covers.rs`, command `cache_cover` / `cache_missing_covers`, protokol `cover://`; crate baru `base64`
+- [x] Sampul ikut diunggah ke `covers/` di R2 (hanya yang belum ada); `SyncResult.covers`
+- [x] `Cover.tsx` memakai file lokal dulu; form: "Hapus sampul" juga untuk sampul lokal; menu Data: "Unduh semua sampul"
+- [x] Tes: 40 lulus (baru 5: nama/jenis/simpan sekali, data URL dipindah, hasil tidak ditulis kalau sumber berubah, ganti/hapus link melepas file, rapikan 90 hari) + uji unduh ke server HTTP tiruan + uji R2 tiruan dengan sampul; urutan sumber sampul dicek di pratinjau
+- Belum diuji dengan server gambar asli (Gramedia, Goodreads/Amazon, Imgur, Google) — sandbox tidak bisa menjangkaunya
 - Belum (tahap 6 di `plan.md`): filter jenis/genre di toolbar, menu "Kelola genre", wishlist tidak dihitung di statistik, "Tambahkan kembali" dari `terhapus.jsonl`
 
 ---

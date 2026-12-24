@@ -95,6 +95,9 @@ export function BookModal({ book, preset, onClose }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [hoverRating, setHoverRating] = useState(0);
   const isEdit = !!book;
+  // Sampul lokal (`covers\`) berlaku selama link sampul tidak diganti di form.
+  const [coverFile, setCoverFile] = useState(book?.cover_file ?? "");
+  const localCover = coverFile && form.cover_url === (book?.cover_url ?? "") ? coverFile : null;
   // Seri yang sudah ada menyimpan jenis & genre sendiri (diubah lewat Edit Seri).
   const seriesName = form.series.trim();
   const existingSeries = findSeries(allSeries, seriesName);
@@ -145,6 +148,8 @@ export function BookModal({ book, preset, onClose }: Props) {
       // Volume seri yang sudah ada: genre & jenis diatur di seri, tidak dikirim dari sini.
       genre: existingSeries ? undefined : form.genre || undefined,
       cover_url: form.cover_url || undefined,
+      // "" = sampul dihapus di form (termasuk sampul lokal tanpa link).
+      cover_file: book?.cover_file && !coverFile ? "" : undefined,
       description: form.description || undefined,
       status: form.status,
       rating: toInt(form.rating),
@@ -209,8 +214,9 @@ export function BookModal({ book, preset, onClose }: Props) {
           <div className="shrink-0 w-28 space-y-2">
             <Cover
               url={form.cover_url || undefined}
+              file={localCover}
               title={form.series || form.title || "?"}
-              label={form.cover_url ? undefined : (form.volume || undefined)}
+              label={form.cover_url || localCover ? undefined : (form.volume || undefined)}
               className="w-28 h-42 rounded-md border border-line"
               initialClass="text-4xl"
             />
@@ -223,10 +229,10 @@ export function BookModal({ book, preset, onClose }: Props) {
               <UploadIcon size={14} />
               Pilih file
             </button>
-            {form.cover_url && (
+            {(form.cover_url || localCover) && (
               <button
                 type="button"
-                onClick={() => set("cover_url", "")}
+                onClick={() => { set("cover_url", ""); setCoverFile(""); }}
                 className="w-full h-7 flex items-center justify-center gap-1 text-xs text-muted hover:text-danger transition-colors"
               >
                 <CloseIcon size={12} />

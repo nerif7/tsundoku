@@ -246,6 +246,7 @@ fn amz_now() -> String {
 
 // ---------------------------------------------------------------- klien
 
+#[derive(Clone)]
 pub struct Client {
     /// mis. `https://<account>.r2.cloudflarestorage.com` (tanpa `/` di akhir).
     base_url: String,
@@ -413,6 +414,8 @@ pub struct SyncInput {
     pub snapshot_json: String,
     /// Waktu lokal "YYYY-MM-DD HH:MM:SS" untuk dicatat sebagai waktu unggah.
     pub now_local: String,
+    /// Nama file sampul yang dipakai buku saat ini (`covers\`).
+    pub cover_files: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Default, PartialEq)]
@@ -421,6 +424,8 @@ pub struct SyncResult {
     pub uploaded: usize,
     /// Backup lama di R2 yang dihapus sesuai retensi.
     pub deleted: usize,
+    /// Sampul baru yang diunggah ke `covers/`.
+    pub covers: usize,
 }
 
 /// Siapkan unggahan; `None` kalau cloud belum diatur.
@@ -431,21 +436,25 @@ pub fn prepare(conn: &Connection) -> Result<Option<SyncInput>, String> {
         client: Client::new(&config, keys),
         snapshot_json: crate::data::export_json(conn)?,
         now_local: crate::data::local_time(conn, "%Y-%m-%d %H:%M:%S")?,
+        cover_files: crate::covers::used_files(conn)?.into_iter().collect(),
     }))
 }
 
-/// Unggah semua backup yang belum terunggah (terlama dulu), lalu JSON terbaru, rapikan
-/// `db/` di R2 dengan aturan retensi yang sama dengan lokal, dan terakhir `manifest.json`.
-/// Tidak ada yang diunggah kalau antrean kosong. Kalau gagal di tengah jalan, backup yang
-/// sudah terunggah tetap tercatat; sisanya dicoba lagi lain kali.
+/// Unggah sampul yang belum ada di R2, lalu semua backup yang belum terunggah (terlama
+/// dulu), JSON terbaru, rapikan `db/` di R2 dengan aturan retensi yang sama dengan lokal,
+/// dan terakhir `manifest.json`. Kalau tidak ada backup maupun sampul baru, hanya daftar
+/// `covers/` yang dibaca. Kalau gagal di tengah jalan, yang sudah terunggah tetap tercatat;
+/// sisanya dicoba lagi lain kali.
+///
+/// Sampul di R2 tidak pernah dihapus otomatis: backup lama bisa masih memakainya.
 pub fn sync(db_path: &Path, input: &SyncInput) -> Result<SyncResult, String> {
-    let pending = backup::pending_uploads(db_path);
-    if pending.is_empty() {
-        return Ok(SyncResult::default());
-    }
     let c = &input.client;
+    let mut result = SyncResult { covers: upload_covers(c, db_path, &input.cover_files)?, ..Default::default() };
+    let pending = backup::pending_uploads(db_path);
+    if pending.is_empty() && result.covers == 0 {
+        return Ok(result);
+    }
     let dir = crate::data::backup_dir(db_path);
-    let mut result = SyncResult::default();
     for e in &pending {
         let Ok(bytes) = std::fs::read(dir.join(&e.file)) else { continue }; // sudah dirapikan
         c.put(&format!("{DB_PREFIX}{}", e.file), &bytes, "application/vnd.sqlite3")?;
@@ -458,6 +467,28 @@ pub fn sync(db_path: &Path, input: &SyncInput) -> Result<SyncResult, String> {
         c.put(MANIFEST_KEY, &m, "application/json")?;
     }
     Ok(result)
+}
+
+/// Unggah sampul yang dipakai buku tetapi belum ada di `covers/` R2. Nama file = hash isi,
+/// jadi sampul yang sudah ada tidak pernah diunggah ulang.
+fn upload_covers(c: &Client, db_path: &Path, used: &[String]) -> Result<usize, String> {
+    if used.is_empty() {
+        return Ok(0);
+    }
+    let prefix = crate::covers::R2_PREFIX;
+    let remote: std::collections::HashSet<String> =
+        c.list(prefix)?.into_iter().filter_map(|o| o.key.strip_prefix(prefix).map(str::to_string)).collect();
+    let dir = crate::covers::covers_dir(db_path);
+    let mut n = 0;
+    for name in used {
+        if remote.contains(name) || !crate::covers::is_valid_name(name) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(dir.join(name)) else { continue }; // belum diunduh
+        c.put(&format!("{prefix}{name}"), &bytes, crate::covers::content_type(name))?;
+        n += 1;
+    }
+    Ok(n)
 }
 
 /// Terapkan retensi pada `db/` di R2. Hanya objek bernama seperti backup buatan mesin ini
@@ -623,14 +654,19 @@ mod s3_tiruan {
         save_book(&conn, &test_book("Hyouka 1", None, "finished", Some("Hyouka"), Some(1.0)), None).unwrap();
         let auto = create(&conn, &db, Kind::Auto, false).unwrap().unwrap();
         let manual = create(&conn, &db, Kind::Manual, true).unwrap().unwrap();
+        // Satu sampul lokal (GIF 1×1).
+        let gif: &[u8] = b"GIF89a\x01\x00\x01\x00\x00\x00\x00;";
+        let cover = crate::covers::store(&crate::covers::covers_dir(&db), gif).unwrap();
 
         let input = SyncInput {
             client: Client::with_base_url(&url, &bucket, keys.clone()),
             snapshot_json: crate::data::export_json(&conn).unwrap(),
             now_local: crate::data::local_time(&conn, "%Y-%m-%d %H:%M:%S").unwrap(),
+            cover_files: vec![cover.clone()],
         };
         let r = sync(&db, &input).unwrap();
         assert_eq!(r.uploaded, 2);
+        assert_eq!(r.covers, 1);
         // 2024-01-02 dan 2024-01-03 satu bulan; yang lebih baru tetap terlalu tua (> 24 bulan).
         assert_eq!(r.deleted, 2);
 
@@ -654,6 +690,7 @@ mod s3_tiruan {
         // Semua sudah tercatat terunggah; sync berikutnya tidak mengunggah apa pun.
         assert!(load_manifest(&db).entries.iter().all(|e| e.uploaded.is_some()));
         assert_eq!(sync(&db, &input).unwrap(), SyncResult::default());
+        assert_eq!(c.get(&format!("covers/{cover}")).unwrap(), gif);
 
         // Backup baru -> hanya itu yang diunggah.
         save_book(&conn, &test_book("Hyouka 2", None, "unread", Some("Hyouka"), Some(2.0)), None).unwrap();

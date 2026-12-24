@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  backupDb, backupStatus, checkBackups, cloudSync, exportBooks, fileName, formatBackupTime, openBackupFolder,
+  backupDb, backupStatus, cacheMissingCovers, checkBackups, cloudSync, exportBooks, fileName, formatBackupTime, openBackupFolder,
   pickRestoreFile, previewImport,
   type BackupInfo, type BackupStatus, type ImportPreview,
 } from "../lib/dataApi";
-import { errorMessage } from "../store/bookStore";
+import { errorMessage, useBookStore } from "../store/bookStore";
 import { CloudSettingsDialog } from "./CloudSettingsDialog";
 import { CloudRestoreDialog } from "./CloudRestoreDialog";
 
@@ -25,6 +25,7 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
   const [cloudSettings, setCloudSettings] = useState(false);
   const [cloudRestore, setCloudRestore] = useState(false);
   const cloudOn = !!status?.cloud_configured;
+  const reloadBooks = useBookStore((s) => s.reloadBooks);
 
   // Status backup dibaca ulang setiap menu dibuka.
   useEffect(() => {
@@ -101,6 +102,26 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       label: "Buka folder backup",
       hint: "Otomatis harian, saat tutup, manual, sebelum import/pulihkan",
       action: () => openBackupFolder(),
+    },
+    {
+      label: "Unduh semua sampul",
+      hint: "Simpan sampul ke folder covers, tetap tampil walau offline",
+      action: async () => {
+        const r = await cacheMissingCovers();
+        if (r.saved > 0) await reloadBooks();
+        if (r.failed.length === 0) {
+          onNotice({
+            kind: "success",
+            text: r.saved > 0 ? `${r.saved} sampul disimpan di folder covers.` : "Semua sampul sudah tersimpan lokal.",
+          });
+        } else {
+          onNotice({
+            kind: "error",
+            text: `${r.saved} sampul disimpan, ${r.failed.length} gagal (dicoba lagi lain kali): ${r.failed.join("; ")}`,
+          });
+        }
+        if (r.saved > 0) cloudSync().catch(() => {});
+      },
     },
     {
       sep: true,
