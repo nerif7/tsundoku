@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–5 ✅: schema + migrasi `8272768`, edit seri/kepemilikan/hapus `3af7b1d`, backup lokal `b3c3b10`, Cloudflare R2 `dbaf0b3`, sampul lokal; tahap 6 tampilan ✅ 2026-12-24; berikutnya tahap 7 uji akhir & rilis v0.4.0).
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–6 ✅; tahap 7 uji akhir & rilis v0.4.0 sedang berjalan 2026-12-24: versi sudah 0.4.0 di branch).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -197,6 +197,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
 - **Form buku**: untuk volume seri yang sudah ada, jenis & genre **tidak dikirim** (diatur di Edit Seri); untuk buku lepas atau seri baru, jenis & genre dikirim dari form.
 - **Backup** (`backup.rs`, tahap 3): satu backup = sidik jari SHA-256 isi tabel data (urutan tetap; kunci `settings` berawalan `status.` tidak dihitung) → `VACUUM INTO` ke `<nama>.db.tmp` → verifikasi (`integrity_check` + sidik jari salinan = asli) → ganti nama → catat di `backup/manifest.json` (file, jenis, waktu, ukuran, sidik jari, jumlah buku & seri) → rapikan.
   - Jenis: `otomatis_…` (saat dibuka, sekali sehari, dilewati kalau data sama dengan backup terakhir), `tutup_…` (tombol "Backup & tutup" di pengingat), `manual_…` (tombol "Backup sekarang", selalu dibuat). `sebelum-…` tetap lewat `data::backup_with_prefix`, tidak masuk manifest.
+  - Koleksi kosong (0 buku dan 0 seri) tanpa backup sebelumnya tidak dibackup otomatis/saat tutup dan tidak memunculkan pengingat tutup (mis. folder baru sebelum "Pulihkan dari Cloudflare"); backup manual tetap bisa.
   - Retensi: otomatis + tutup = semua dari 7 hari terakhir, terbaru per minggu 8 minggu (minggu ini + 7 sebelumnya), terbaru per bulan 24 bulan; manual 10; `sebelum-…` 10 per jenis. Hanya file di manifest dan `sebelum-<jenis>_<tanggal>….db` yang pernah dihapus; file lain (`books_….db` lama, `terhapus.jsonl`, `manifest.rusak.json`) tidak disentuh.
   - Manifest rusak → disimpan sebagai `manifest.rusak.json`, mulai daftar baru. File backup yang dihapus manual hilang dari daftar. Sisa `*.db.tmp` dibersihkan saat aplikasi dibuka.
   - Pengingat tutup: `onCloseRequested` → `flushDeletes` → `close_check` (sidik jari vs backup terakhir, ringkasan "2 buku ditambah, 1 diubah" dari perbandingan dengan file backup terakhir) → dialog Batal / Tutup tanpa backup / Backup & tutup. Kalau pemeriksaan gagal, jendela tetap tertutup.
@@ -377,6 +378,15 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Filter genre / jenis / kepemilikan di toolbar + tombol × hapus filter; label pendek supaya toolbar tetap dua baris
 - [x] Statistik tanpa wishlist & dijual; "Kelola genre"; "Buku yang terhapus" → Tambahkan kembali
 - [x] Tes: 42 lulus (baru: ganti nama/gabung/hapus genre, tambahkan kembali dari terhapus.jsonl); tampilan dicek di pratinjau
+**Schema v2 tahap 7: uji akhir & rilis** (mulai 2026-12-24)
+- Temuan: folder harian `E:\dist\Personal Library` sudah memakai exe dari tahap 2 sejak 2026-12-23 16:38 (migrasi v2 berjalan di data asli). Dicek: `sebelum-migrasi-v1_2026-12-23_163844.db` = salinan 14 Des persis; `books.db` v2 berisi 56 buku dengan semua kolom sama dengan v1; integrity & foreign key bersih; satu buku percobaan "AAA" ditambah lalu dihapus (ada di `terhapus.jsonl`). Exe itu belum punya backup otomatis/Cloudflare/sampul lokal; v0.3.0 tidak bisa membuka DB v2 lagi.
+- [x] Backup otomatis/tutup dilewati untuk koleksi kosong (supaya uji "Pulihkan dari Cloudflare" di folder kosong tidak mengunggah backup 0 buku); tes baru, 43 lulus; tes DB asli (migrasi, export/import, backup) lolos pada `sebelum-migrasi-v1` dari folder harian
+- [x] Versi 0.3.0 → **0.4.0** di 5 file (6 tempat), `node scripts/check-version.mjs v0.4.0` lolos
+- [x] Build rilis 0.4.0 diuji 2026-12-24, dicek dengan skrip terhadap `sebelum-migrasi-v1` folder harian:
+  - Uji A (`E:\dist\uji-v040`, dari v1): migrasi ke v2, 56 buku dengan semua kolom sama persis, integrity ok; `sebelum-migrasi-v1` = v1 persis; backup `otomatis` (56 buku) dan `tutup` (56 buku + sampul) utuh dan tercatat di manifest; 56/56 sampul tersimpan (sebagian kini AVIF dari Gramedia), nama file cocok dengan isi DB
+  - Uji B (`E:\dist\uji-kosong`, folder kosong → Pulihkan dari Cloudflare): tidak ada backup otomatis untuk koleksi kosong; `sebelum-pulihkan` 0 buku; hasil pulihkan 56 buku (backup dari DB dev; satu-satunya beda `updated_at` satu buku yang memang diedit di dev); 56/56 sampul diambil dari R2 dan hash isinya cocok dengan namanya; pengaturan cloud ikut terpulihkan dari backup
+- [ ] Merge ke `main`, tag `v0.4.0`, Release; pasang di folder harian (isi ulang Account ID & bucket Cloudflare di sana)
+
 - Ditunda (bukan bagian v0.4.0): daftar backup bertanggal di dialog pulihkan lokal (sekarang pemilih file yang dibuka di folder backup), folder kedua lokal (D8 opsional), "Tambah ke wishlist" dari slot "+ Vol. N" di rak
 
 ---

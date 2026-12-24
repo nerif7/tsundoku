@@ -231,6 +231,11 @@ pub fn create(conn: &Connection, db_path: &Path, kind: Kind, force: bool) -> Res
     if !force && last_entry(&manifest).is_some_and(|e| e.fingerprint == fp) {
         return Ok(None);
     }
+    // Koleksi kosong (mis. folder baru sebelum "Pulihkan dari Cloudflare"): tidak ada yang
+    // perlu dilindungi, dan backup kosong hanya akan mengotori daftar pulihkan di R2.
+    if !force && last_entry(&manifest).is_none() && counts(conn)? == (0, 0) {
+        return Ok(None);
+    }
 
     let stamp = local_time(conn, "%Y-%m-%d_%H%M%S")?;
     let mut name = format!("{}_{stamp}.db", kind.name());
@@ -515,6 +520,9 @@ pub fn close_check(conn: &Connection, db_path: &Path) -> Result<CloseCheck, Stri
     let m = load_manifest(db_path);
     let fp = fingerprint(conn)?;
     let Some(last) = last_entry(&m) else {
+        if counts(conn)? == (0, 0) {
+            return Ok(CloseCheck { changed: false, summary: String::new() });
+        }
         return Ok(CloseCheck { changed: true, summary: "Belum ada backup sama sekali.".into() });
     };
     if last.fingerprint == fp {
@@ -675,6 +683,24 @@ mod tests {
         // Tidak ada file .tmp tersisa; semua backup lolos pemeriksaan.
         assert!(files(&db).iter().all(|f| !f.ends_with(".tmp")));
         assert!(check_all(&db).iter().all(|c| c.ok));
+    }
+
+    #[test]
+    fn koleksi_kosong_tidak_dibackup_otomatis() {
+        let dir = temp_dir("kosong");
+        let db = dir.join("books.db");
+        let conn = init_db(&db).unwrap();
+        assert!(auto_on_open(&conn, &db).unwrap().is_none());
+        assert!(create(&conn, &db, Kind::Close, false).unwrap().is_none());
+        assert!(!close_check(&conn, &db).unwrap().changed);
+        // Manual tetap boleh.
+        assert!(create(&conn, &db, Kind::Manual, true).unwrap().is_some());
+        // Setelah ada isi lalu semuanya dihapus: itu perubahan yang harus di-backup.
+        let id = save_book(&conn, &test_book("Wee!!!", None, "unread", None, None), None).unwrap();
+        create(&conn, &db, Kind::Close, false).unwrap().unwrap();
+        conn.execute("DELETE FROM books WHERE id=?1", [id]).unwrap();
+        assert!(close_check(&conn, &db).unwrap().changed);
+        assert!(create(&conn, &db, Kind::Close, false).unwrap().is_some());
     }
 
     #[test]
