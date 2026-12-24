@@ -459,8 +459,24 @@ Kuota gratis jauh di atas kebutuhan. [R2](https://www.cloudflare.com/r2/) gratis
 
 ### Yang perlu dicek saat eksekusi
 
-- Apakah alamat bawaan `*.pages.dev` bisa dilindungi Access, atau perlu domain sendiri yang dikelola di Cloudflare.
+- ~~Apakah alamat bawaan `*.pages.dev` bisa dilindungi Access, atau perlu domain sendiri yang dikelola di Cloudflare.~~ Dicek 2026-12-24: bisa tanpa domain sendiri. Di Pages, Access bawaannya hanya melindungi alamat pratinjau; alamat utama `*.pages.dev` perlu langkah manual tambahan. Di Workers, alamat utama `workers.dev` dilindungi lewat satu tombol (*Settings > Domains & Routes > Enable Cloudflare Access*).
 - Folder kedua lokal (mis. flashdisk) tetap tersedia sebagai pilihan tambahan, tapi tidak wajib lagi.
+
+### Keputusan tampilan Android (user, 2026-12-24)
+
+| Keputusan | Pilihan | Alasan singkat |
+| --- | --- | --- |
+| Hosting | **Cloudflare Worker** dengan static assets + binding R2 (bukan Pages) | Cloudflare menyarankan Workers untuk proyek baru; mengunci alamat utama dengan Access cukup satu tombol (di Pages ada langkah manual yang kalau terlewat membuat halaman terbuka tanpa login); satu kesatuan (file halaman + kode baca R2) |
+| Login | **Kode sekali pakai lewat email** (Access One-time PIN), hanya email user yang diizinkan | Tanpa pengaturan di luar Cloudflare; gratis (paket Access gratis untuk < 50 pengguna) |
+| Tampilan | **Washi versi HP**: warna, huruf, dan rak seri yang sama dengan aplikasi Windows, disusun ulang untuk layar sempit | Terasa satu aplikasi dengan versi Windows |
+| Pindai barcode ISBN | **Nanti**, setelah versi lihat & cari dipakai beberapa waktu | Rilis pertama tetap kecil |
+
+Susunan teknis yang direncanakan:
+- Folder `viewer/` di repo ini: halaman (React + Tailwind, memakai token warna Washi yang sama) dan `wrangler.jsonc` (nama Worker, folder assets, binding R2 ke bucket `tsundoku`).
+- Kode Worker hanya melayani dua hal dari R2: `snapshot/tsundoku-terbaru.json` dan `covers/<hash>`; selain itu file halaman. Hanya baca, tidak ada jalur tulis.
+- Access dinyalakan untuk alamat `workers.dev` dan alamat pratinjau; kebijakan: hanya email user.
+- Service worker menyimpan halaman, JSON terakhir, dan sampul yang pernah dilihat, untuk dibuka tanpa sinyal; tampil "Data per …".
+- Deploy dengan `npx wrangler deploy` dari laptop (login Wrangler lewat browser; tidak ada token di repo). Deploy otomatis lewat GitHub Actions bisa menyusul.
 
 ### D9. Database langsung di folder cloud?
 

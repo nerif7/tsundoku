@@ -57,7 +57,8 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Bisa: cari judul/seri, rak per seri (dimiliki, terbit terakhir, volume berikutnya yang perlu dibeli), detail buku (sampul, ISBN, status, genre, kepemilikan), daftar wishlist & dipinjamkan, buka tanpa sinyal setelah pernah dibuka (service worker), keterangan "Data per …".
    - Tidak bisa: tambah/edit/hapus apa pun (edit tetap di Windows), data real-time (hanya per unggahan terakhir dari Windows), backup/pulihkan/pengaturan, buka pertama kali tanpa internet.
    - Ide nanti (tetap hanya melihat): pindai barcode ISBN dengan kamera untuk cek "sudah punya?".
-   - Perlu dicek saat eksekusi: apakah `*.pages.dev` bisa dilindungi Access atau perlu domain sendiri; di mana kode halaman disimpan (folder `viewer/` di repo ini); deploy lewat Wrangler/GitHub Actions tanpa token di repo.
+   - **Keputusan (2026-12-24, rincian di `plan.md` → "Keputusan tampilan Android")**: hosting **Cloudflare Worker** (static assets + binding R2, bukan Pages), login **kode email** (Access One-time PIN, hanya email user), tampilan **Washi versi HP**, pindai barcode **nanti**.
+   - Kode di folder `viewer/` (React + Tailwind + `wrangler.jsonc`); Worker hanya membaca `snapshot/tsundoku-terbaru.json` dan `covers/<hash>` dari R2; deploy `npx wrangler deploy` dari laptop, tanpa token di repo.
 
 ### Ditunda (keputusan user, 2026-12-14 & 2026-12-15)
 - **Genre per seri & statistik genre** — genre masih kosong di semua buku. Ide: isi sekali per seri, berlaku ke semua volumenya.
