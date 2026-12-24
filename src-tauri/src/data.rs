@@ -76,6 +76,63 @@ pub fn log_deleted(conn: &Connection, db_path: &Path, book: &Book) -> Result<(),
     writeln!(file, "{line}").map_err(|e| format!("Gagal menulis {DELETED_LOG}: {e}"))
 }
 
+/// Satu buku di `terhapus.jsonl`.
+#[derive(Debug, Serialize)]
+pub struct DeletedEntry {
+    /// Nomor baris (mulai 0), untuk `restore_deleted`.
+    pub index: usize,
+    pub deleted_at: String,
+    pub book: Book,
+    /// Sudah ada buku dengan judul, seri, dan volume yang sama di koleksi.
+    pub exists: bool,
+}
+
+fn deleted_lines(db_path: &Path) -> Vec<String> {
+    fs::read_to_string(backup_dir(db_path).join(DELETED_LOG))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Isi `terhapus.jsonl`, terbaru dulu. Baris yang tidak terbaca dilewati.
+pub fn deleted_books(conn: &Connection, db_path: &Path) -> Result<Vec<DeletedEntry>, String> {
+    let key = |b: &Book| {
+        (
+            b.title.trim().to_lowercase(),
+            b.series.as_deref().unwrap_or("").trim().to_lowercase(),
+            b.volume.map(|v| v.to_bits()),
+        )
+    };
+    let current: std::collections::HashSet<_> = all_books(conn)?.iter().map(key).collect();
+    let mut out: Vec<DeletedEntry> = deleted_lines(db_path)
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let v: serde_json::Value = serde_json::from_str(line).ok()?;
+            let book: Book = serde_json::from_value(v.get("book")?.clone()).ok()?;
+            Some(DeletedEntry {
+                index,
+                deleted_at: v.get("deleted_at").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+                exists: current.contains(&key(&book)),
+                book,
+            })
+        })
+        .collect();
+    out.reverse();
+    Ok(out)
+}
+
+/// Simpan lagi buku dari baris ke-`index` sebagai buku baru (ID baru, `created_at` asli).
+/// `terhapus.jsonl` tidak diubah.
+pub fn restore_deleted(conn: &Connection, db_path: &Path, index: usize) -> Result<i64, String> {
+    let line = deleted_lines(db_path).into_iter().nth(index).ok_or("Catatan buku terhapus tidak ditemukan.")?;
+    let v: serde_json::Value = serde_json::from_str(&line).map_err(|_| "Catatan buku terhapus rusak.")?;
+    let mut book: Book =
+        serde_json::from_value(v.get("book").cloned().unwrap_or_default()).map_err(|_| "Catatan buku terhapus rusak.")?;
+    book.id = None;
+    crate::isbn::tidy(&mut book);
+    crate::commands::save_book(conn, &book, None)
+}
+
 /// Backup manual dari tombol "Backup sekarang" (selalu dibuat, lewat mesin backup:
 /// terverifikasi, tercatat di manifest, 10 backup manual terakhir disimpan).
 pub fn backup_manual(conn: &Connection, db_path: &Path) -> Result<PathBuf, String> {

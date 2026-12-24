@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅ `b3c3b10`; tahap 4 Cloudflare R2 ✅; tahap 5 sampul lokal ✅ 2026-12-24; berikutnya tahap 6 tampilan & sisa fitur, lalu tahap 7 uji & rilis v0.4.0).
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–5 ✅: schema + migrasi `8272768`, edit seri/kepemilikan/hapus `3af7b1d`, backup lokal `b3c3b10`, Cloudflare R2 `dbaf0b3`, sampul lokal; tahap 6 tampilan ✅ 2026-12-24; berikutnya tahap 7 uji akhir & rilis v0.4.0).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -115,6 +115,7 @@ tsundoku/
 │   ├── components/SeriesEditDialog.tsx  # Dialog Edit Seri (nama, jenis, status terbit, genre, ...)
 │   ├── components/TagInput.tsx  # Input genre berbentuk chip + GenreChips (tampilan)
 │   ├── components/CloudSettingsDialog.tsx, CloudRestoreDialog.tsx  # Pengaturan R2; pilih snapshot di R2 untuk dipulihkan
+│   ├── components/GenreManagerDialog.tsx, DeletedBooksDialog.tsx  # Kelola genre; tambahkan kembali dari terhapus.jsonl
 │   ├── components/CloseBackupDialog.tsx  # Pengingat backup saat aplikasi ditutup
 │   ├── components/OwnershipBadge.tsx, UndoToasts.tsx  # Badge kepemilikan; notifikasi hapus + Batalkan 5 detik
 │   ├── components/DataMenu.tsx, ImportDialog.tsx, RestoreDialog.tsx  # Menu Data, ringkasan import, konfirmasi pulihkan
@@ -212,6 +213,10 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
   - `save_book`: link sampul diganti → `cover_file` dilepas; `cover_file = ""` dari form = hapus sampul.
   - Kapan: setelah buku disimpan (`cache_cover`, latar belakang), saat aplikasi dibuka (`cache_missing_covers`, setelah backup otomatis dan sebelum unggah), dan "Unduh semua sampul" di menu Data. File tak terpakai lebih dari 90 hari dihapus. Di R2, `covers/` hanya bertambah (sampul baru per hash), tidak pernah dihapus otomatis.
   - Tes ujung-ke-ujung unduhan (diabaikan bawaan): server HTTP tiruan, `TSUNDOKU_HTTP_TEST_URL=http://127.0.0.1:5066 cargo test http_tiruan -- --ignored`.
+- **Genre** (tahap 6): `rename_tag` (nama yang sudah dipakai genre lain, tanpa beda huruf = digabung: semua seri & buku pindah), `delete_tag` (lepas dari semua seri & buku), `get_tag_stats` (jumlah seri & buku per genre). Dialog "Kelola genre" di menu Data.
+- **Tambahkan kembali** (tahap 6): `get_deleted_books` membaca `terhapus.jsonl` (terbaru dulu, baris rusak dilewati, `exists` = judul+seri+volume yang sama sudah ada lagi); `restore_deleted_book(index)` menyimpan buku itu sebagai buku baru (ID baru, `created_at` asli). `terhapus.jsonl` tidak pernah diubah.
+- **Filter** (tahap 6, `bookStore.ts` → `matchesFilters`): genre, jenis, kepemilikan (`active` bawaan = semua kecuali dijual). Pilihan filter hanya tampil kalau berguna (lebih dari satu jenis di koleksi, ada genre, ada buku yang bukan "dimiliki"). Rak & halaman seri memakai filter kepemilikan juga (buku dijual tidak tampil di rak secara bawaan). Statistik hanya menghitung buku dimiliki + dipinjamkan; wishlist dan dipinjamkan disebut kecil di bawah "Total buku".
+- **Menu Data** (tahap 6): status backup, "Backup sekarang", lalu tiga kelompok buka-tutup (satu terbuka pada satu waktu): Pulihkan & periksa (dari backup lokal, dari Cloudflare, buku yang terhapus, periksa semua backup, buka folder), Cloudflare (unggah sekarang, pengaturan), Koleksi & file (kelola genre, unduh semua sampul, export JSON/CSV, import). Keterangan tiap item = tooltip (`title`).
 - **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
@@ -366,7 +371,13 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] `Cover.tsx` memakai file lokal dulu; form: "Hapus sampul" juga untuk sampul lokal; menu Data: "Unduh semua sampul"
 - [x] Tes: 40 lulus (baru 5: nama/jenis/simpan sekali, data URL dipindah, hasil tidak ditulis kalau sumber berubah, ganti/hapus link melepas file, rapikan 90 hari) + uji unduh ke server HTTP tiruan + uji R2 tiruan dengan sampul; urutan sumber sampul dicek di pratinjau
 - Belum diuji dengan server gambar asli (Gramedia, Goodreads/Amazon, Imgur, Google) — sandbox tidak bisa menjangkaunya
-- Belum (tahap 6 di `plan.md`): filter jenis/genre di toolbar, menu "Kelola genre", wishlist tidak dihitung di statistik, "Tambahkan kembali" dari `terhapus.jsonl`
+
+**Schema v2 tahap 6: tampilan** (2026-12-24)
+- [x] Menu Data dirapikan: kelompok buka-tutup (pilihan "E" dari pratinjau), keterangan jadi tooltip
+- [x] Filter genre / jenis / kepemilikan di toolbar + tombol × hapus filter; label pendek supaya toolbar tetap dua baris
+- [x] Statistik tanpa wishlist & dijual; "Kelola genre"; "Buku yang terhapus" → Tambahkan kembali
+- [x] Tes: 42 lulus (baru: ganti nama/gabung/hapus genre, tambahkan kembali dari terhapus.jsonl); tampilan dicek di pratinjau
+- Ditunda (bukan bagian v0.4.0): daftar backup bertanggal di dialog pulihkan lokal (sekarang pemilih file yang dibuka di folder backup), folder kedua lokal (D8 opsional), "Tambah ke wishlist" dari slot "+ Vol. N" di rak
 
 ---
 

@@ -186,3 +186,27 @@ export const applyRestore = (filePath: string) =>
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
+
+// ---- Genre & buku terhapus
+
+export interface TagStat {
+  name: string;
+  series: number;
+  books: number;
+}
+
+export const getTagStats = () => invoke<TagStat[]>("get_tag_stats");
+/** true kalau digabung dengan genre yang sudah ada. */
+export const renameTag = (oldName: string, newName: string) => invoke<boolean>("rename_tag", { old: oldName, new: newName });
+export const deleteTag = (name: string) => invoke<void>("delete_tag", { name });
+
+export interface DeletedEntry {
+  index: number;
+  deleted_at: string;
+  book: Book;
+  /** Buku dengan judul, seri, dan volume yang sama sudah ada lagi. */
+  exists: boolean;
+}
+
+export const getDeletedBooks = () => invoke<DeletedEntry[]>("get_deleted_books");
+export const restoreDeletedBook = (index: number) => invoke<Book>("restore_deleted_book", { index });

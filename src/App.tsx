@@ -7,7 +7,7 @@ import { RestoreDialog } from "./components/RestoreDialog";
 import { autoBackup, cacheMissingCovers, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
 import { CloseBackupDialog } from "./components/CloseBackupDialog";
 import type { Book, BookFormData } from "./types";
-import { errorMessage, findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
+import { errorMessage, findSeries, matchesFilters, useBookStore, useFilteredBooks } from "./store/bookStore";
 import { SeriesEditDialog } from "./components/SeriesEditDialog";
 import { UndoToasts } from "./components/UndoToasts";
 import { BookCard } from "./components/BookCard";
@@ -60,6 +60,10 @@ export default function App() {
     };
   }, [flushDeletes]);
   const books = useFilteredBooks();
+  // Rak & halaman seri menampilkan semua volume, kecuali yang tersaring oleh filter kepemilikan
+  // (bawaan: buku yang sudah dijual/dilepas tidak tampil).
+  const filterOwnership = useBookStore((s) => s.filterOwnership);
+  const shelfBooks = allBooks.filter((b) => matchesFilters(b, "all", null, filterOwnership));
   const [modalOpen, setModalOpen] = useState(false);
   const [editBook, setEditBook] = useState<Book | undefined>();
   const [preset, setPreset] = useState<Partial<BookFormData> | undefined>();
@@ -153,7 +157,7 @@ export default function App() {
         ) : viewMode === "series" && openSeries ? (
           <SeriesDetail
             name={openSeries}
-            allBooks={allBooks}
+            allBooks={shelfBooks}
             onBack={() => showSeries(null)}
             onEdit={openEdit}
             onAddNext={openAdd}
@@ -183,7 +187,7 @@ export default function App() {
         ) : viewMode === "series" ? (
           <SeriesView
             books={books}
-            allBooks={allBooks}
+            allBooks={shelfBooks}
             onEdit={openEdit}
             onAddNext={openAdd}
             onOpenSeries={showSeries}

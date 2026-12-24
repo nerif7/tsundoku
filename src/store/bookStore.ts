@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import type { Book, ReadStatus, SeriesInfo, SortKey, SortDirection } from "../types";
+import { splitGenre, type Book, type BookKind, type ReadStatus, type SeriesInfo, type SortKey, type SortDirection } from "../types";
+
+/** Filter kepemilikan. "active" (bawaan) = semua kecuali yang sudah dijual/dilepas. */
+export type OwnershipFilter = "active" | "owned" | "wishlist" | "loaned" | "sold" | "all";
 
 /** Lama tombol Batalkan tampil setelah buku dihapus. */
 export const UNDO_MS = 5000;
@@ -34,6 +37,14 @@ interface BookStore {
   updateBook: (book: Book) => Promise<void>;
   /** Muat ulang daftar buku tanpa tampilan "Memuat…". */
   reloadBooks: () => Promise<void>;
+  /** Muat ulang buku, seri, dan genre tanpa tampilan "Memuat…" (mis. setelah Kelola genre). */
+  reloadAll: () => Promise<void>;
+  filterKind: BookKind | "all";
+  filterGenre: string | null;
+  filterOwnership: OwnershipFilter;
+  setFilterKind: (k: BookKind | "all") => void;
+  setFilterGenre: (g: string | null) => void;
+  setFilterOwnership: (o: OwnershipFilter) => void;
   /** Muat ulang daftar seri & genre tanpa tampilan "Memuat…". */
   refreshMeta: () => Promise<void>;
   /** Simpan seri (melempar error ke pemanggil), lalu muat ulang buku & seri. */
@@ -130,6 +141,32 @@ export const useBookStore = create<BookStore>((set, get) => {
     await get().refreshMeta();
     cacheCoverInBackground(updated);
   },
+  filterKind: "all",
+  filterGenre: null,
+  filterOwnership: "active",
+  setFilterKind: (filterKind) => set({ filterKind }),
+  setFilterGenre: (filterGenre) => set({ filterGenre }),
+  setFilterOwnership: (filterOwnership) => set({ filterOwnership }),
+  reloadAll: async () => {
+    try {
+      const [books, series, tags] = await Promise.all([
+        invoke<Book[]>("get_books"),
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      const genre = get().filterGenre;
+      set({
+        books: books.filter((b) => !hidden.has(b.id)),
+        series,
+        tags,
+        // Genre yang sedang difilter bisa saja baru diganti nama atau dihapus.
+        filterGenre: genre && tags.some((t) => t.toLowerCase() === genre.toLowerCase()) ? genre : null,
+      });
+    } catch (e) {
+      set({ error: `Gagal memuat ulang koleksi: ${errorMessage(e)}` });
+    }
+  },
   reloadBooks: async () => {
     try {
       const books = await invoke<Book[]>("get_books");
@@ -215,10 +252,11 @@ function parseDbTime(value?: string): number {
 }
 
 export function useFilteredBooks() {
-  const { books, search, filterStatus, sortBy, sortDirection } = useBookStore();
+  const { books, search, filterStatus, sortBy, sortDirection, filterKind, filterGenre, filterOwnership } = useBookStore();
 
   const filtered = books.filter((b) => {
     const matchStatus = filterStatus === "all" || b.status === filterStatus;
+    if (!matchesFilters(b, filterKind, filterGenre, filterOwnership)) return false;
     const q = search.toLowerCase();
     const matchSearch =
       !q ||
@@ -260,4 +298,27 @@ export function useFilteredBooks() {
     return sortDirection === "asc" ? cmp : -cmp;
   });
   return sorted;
+}
+
+/** Filter jenis, genre, dan kepemilikan (dipakai daftar buku dan rak seri). */
+export function matchesFilters(
+  b: Book,
+  kind: BookKind | "all",
+  genre: string | null,
+  ownership: OwnershipFilter,
+): boolean {
+  if (kind !== "all" && (b.kind ?? "light_novel") !== kind) return false;
+  if (genre && !splitGenre(b.genre).some((g) => g.toLowerCase() === genre.toLowerCase())) return false;
+  const o = b.ownership ?? "owned";
+  switch (ownership) {
+    case "active": return o !== "sold";
+    case "owned": return o === "owned" || o === "loaned";
+    case "all": return true;
+    default: return o === ownership;
+  }
+}
+
+/** Ada filter selain status/cari yang sedang aktif. */
+export function hasExtraFilters(s: { filterKind: string; filterGenre: string | null; filterOwnership: OwnershipFilter }) {
+  return s.filterKind !== "all" || !!s.filterGenre || s.filterOwnership !== "active";
 }
