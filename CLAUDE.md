@@ -52,7 +52,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
 2. ✅ ~~**Schema v2 + backup otomatis**~~ — **selesai 2026-12-24, rilis `v0.4.0`** (merge `feat/data-v2-backup` → `main`, commit `ecabf60`, tag `v0.4.0`, Release dipublish). Rincian per tahap di "Riwayat perubahan" (2026-12-17 s/d 2026-12-24) dan di `plan.md`.
    - Terpasang di `E:\dist\Personal Library` sejak 2026-12-24 14:02: 56 buku lama sama persis dengan v1, backup otomatis & manual terunggah ke Cloudflare, 57/57 sampul lokal, pengaturan Cloudflare terisi.
-3. ⭐ **Tampilan Android (hanya melihat)** — **sedang dikerjakan**, di branch `feat/android-viewer`. Kode `viewer/` selesai 2026-12-24 (lihat Progress 2026-12-24); berikutnya deploy + Access (Panduan Kerja → "Tampilan Android"). Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
+3. ⭐ **Tampilan Android (hanya melihat)** — **terpasang 2026-12-24** (branch `feat/android-viewer`, commit `c844c94`; belum di-merge ke `main`). Worker `tsundoku` di workers.dev dilindungi Access, sudah dibuka & dipasang di HP. Rincian di Progress 2026-12-24 dan Panduan Kerja → "Tampilan Android". Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
    - Bentuk: halaman web (PWA) di Cloudflare Worker (static assets + binding R2) yang membaca R2 (`snapshot/tsundoku-terbaru.json`, `covers/`), dilindungi Cloudflare Access (login kode email, hanya user). HP tidak pernah memegang kunci R2.
    - Bisa: cari judul/seri, rak per seri (dimiliki, terbit terakhir, volume berikutnya yang perlu dibeli), detail buku (sampul, ISBN, status, genre, kepemilikan), daftar wishlist & dipinjamkan, buka tanpa sinyal setelah pernah dibuka (service worker), keterangan "Data per …".
    - Tidak bisa: tambah/edit/hapus apa pun (edit tetap di Windows), data real-time (hanya per unggahan terakhir dari Windows), backup/pulihkan/pengaturan, buka pertama kali tanpa internet.
@@ -407,7 +407,9 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Uji: `npm run build` (tsc 3 config) lolos; `wrangler dev` dengan R2 lokal berisi snapshot dari `export_json` asli (56 buku) + 56 sampul: tanpa secret 503, POST 405; JWT tiruan: sah 200 (header & cookie), email/aud/iss lain, kedaluwarsa, tanda tangan palsu, kid asing → 401; nama sampul aneh/`..` → 400/404; screenshot 390×844 terang & gelap, cari judul & ISBN, offline setelah dibuka sekali (halaman + sampul tampil)
 - [x] CI: job baru `viewer` (npm ci + build di `viewer/`)
 - Catatan: sampul dikirim ukuran asli (total 17 MB untuk 56 sampul, terbesar ±2 MB); dimuat per layar (lazy) dan disimpan di HP setelah tampil sekali. Thumbnail bisa ditambah nanti kalau terasa berat di data seluler
-- Belum: deploy, Access, pasang di HP
+- [x] Deploy (2026-12-24, Node 26 — Wrangler butuh Node ≥ 22.19): Worker `tsundoku` di subdomain workers.dev akun (subdomain sengaja tidak diganti karena dipakai juga Worker lain, `vg-collection-sync`); bindings `BUCKET` (R2 `tsundoku`) dan `ASSETS`; Previews mati
+- [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
+- [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
 
 ---
 
@@ -434,9 +436,15 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - **Tampilan Android (`viewer/`)**: paket npm terpisah (tidak ikut `npm ci`/build aplikasi Windows; versinya sendiri, tidak dicek `check-version.mjs`).
   - Coba lokal: `cd viewer` → `npm install` → `npm run dev` (data dari `viewer/dev-data/`: `tsundoku-terbaru.json` hasil Export JSON + folder `covers/`; folder ini diabaikan git). Worker asli lokal: `npm run preview` dengan `.dev.vars` berisi `ALLOW_LOCAL=1` (hanya berlaku di localhost, tidak pernah ikut deploy).
   - Deploy dari laptop: `npx wrangler login` (sekali, lewat browser) → `npm run deploy` → alamat `https://tsundoku.<subdomain>.workers.dev`.
-  - Access (sekali): Workers & Pages → `tsundoku` → tab **Access** → Protect this Worker behind Access → **All traffic** → Apply. Lalu di Zero Trust → Access → Applications → aplikasi tadi: kebijakan Include **Emails** = email user saja, metode login **One-time PIN**; salin **Application Audience (AUD) Tag**. Team domain ada di Zero Trust → Settings (`https://<tim>.cloudflareaccess.com`).
+  - Access (sekali, menu dashboard per 2026-12-24):
+    - Workers & Pages → Worker `tsundoku` → tab **Security** → **Enable access** → **All traffic**, sesi 7 hari → Apply.
+    - Zero Trust → Integrations → **Identity providers**: One-time PIN harus ada (bawaan).
+    - Zero Trust → Access controls → **Applications** → `tsundoku - Cloudflare Workers`: tab **Policies** → kebijakan Allow, Include → **Emails** (bukan "Email domain"/"Emails ending in": domain `gmail.com` membuka akses ke semua akun Gmail) = email user; tab **Login methods** → tambahkan **One-time PIN** → Save.
+    - **AUD Tag**: halaman aplikasi yang sama, bagian "Application Audience (AUD) Tag" (64 karakter hex tanpa tanda hubung; bukan Policy ID/Application ID). Team domain: Zero Trust → Settings → Team domain (`https://<tim>.cloudflareaccess.com`).
   - Secret Worker (diketik di terminal, tidak pernah ke repo/chat): `npx wrangler secret put ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_EMAIL`. Tanpa ketiganya semua `/api` menjawab 503.
-  - Di HP: buka alamatnya di Chrome → login kode email → menu ⋮ → Tambahkan ke layar utama / Instal aplikasi. Data berganti setiap aplikasi Windows mengunggah ke Cloudflare.
+  - Di HP: buka alamatnya di Chrome → login kode email → menu ⋮ → Tambahkan ke layar utama / Instal aplikasi. Data berganti setiap aplikasi Windows mengunggah ke Cloudflare (buka aplikasi / backup manual / Backup & tutup); ketuk "Data per …" di HP untuk memuat ulang.
+  - Cabut akses (mis. HP hilang): Zero Trust → Team & Resources → Users → cabut sesi, atau ubah kebijakan aplikasi. `npx wrangler logout` hanya mencabut izin deploy di laptop; viewer, secret, dan Access tetap jalan.
+  - Jangan tulis alamat workers.dev, email, team domain, AUD, atau Account ID ke repo (repo public).
   - Warna: token di `viewer/src/index.css` disalin dari `src/index.css`; kalau tema Windows berubah, salin ulang bagian token.
 - **Versi**: ubah di `tauri.conf.json`, `Cargo.toml`, dan `package.json` (+ `package-lock.json`) bersamaan, lalu beri tag git `vX.Y.Z` pada commit-nya. Header membaca versi lewat `getVersion()` (dari `tauri.conf.json`), jadi di browser biasa (`npm run dev` tanpa Tauri) versi tidak tampil.
 - **Line ending**: file di repo disimpan LF (kecuali yang lama). Peringatan "LF will be replaced by CRLF" di Windows aman diabaikan.
