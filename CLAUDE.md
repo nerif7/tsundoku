@@ -50,12 +50,14 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–6 ✅; tahap 7 uji akhir & rilis v0.4.0 sedang berjalan 2026-12-24: versi sudah 0.4.0 di branch).
-   - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
-   - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
-   - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
-   - Perlu diputuskan saat dikerjakan: jumlah yang disimpan (7?), lewati kalau koleksi kosong?, ada notifikasi atau diam?, tetap buat file kalau isi tidak berubah?, di mana pilihan folder kedua disimpan (file config di sebelah exe?).
-   - Sementara itu (saran ke user): sesekali Data → Export JSON lalu simpan ke cloud/flashdisk.
+2. ✅ ~~**Schema v2 + backup otomatis**~~ — **selesai 2026-12-24, rilis `v0.4.0`** (merge `feat/data-v2-backup` → `main`, commit `ecabf60`, tag `v0.4.0`, Release dipublish). Rincian per tahap di "Riwayat perubahan" (2026-12-17 s/d 2026-12-24) dan di `plan.md`.
+   - Terpasang di `E:\dist\Personal Library` sejak 2026-12-24 14:02: 56 buku lama sama persis dengan v1, backup otomatis & manual terunggah ke Cloudflare, 57/57 sampul lokal, pengaturan Cloudflare terisi.
+3. ⭐ **Tampilan Android (hanya melihat)** — **berikutnya**, di branch `feat/android-viewer`. Rancangan di `plan.md` → "Versi Android: dua jalur" dan "Isi tampilan Android".
+   - Bentuk: halaman web (PWA) di Cloudflare Pages + Pages Function yang membaca R2 (`snapshot/tsundoku-terbaru.json`, `covers/`), dilindungi Cloudflare Access (login kode email, hanya user). HP tidak pernah memegang kunci R2.
+   - Bisa: cari judul/seri, rak per seri (dimiliki, terbit terakhir, volume berikutnya yang perlu dibeli), detail buku (sampul, ISBN, status, genre, kepemilikan), daftar wishlist & dipinjamkan, buka tanpa sinyal setelah pernah dibuka (service worker), keterangan "Data per …".
+   - Tidak bisa: tambah/edit/hapus apa pun (edit tetap di Windows), data real-time (hanya per unggahan terakhir dari Windows), backup/pulihkan/pengaturan, buka pertama kali tanpa internet.
+   - Ide nanti (tetap hanya melihat): pindai barcode ISBN dengan kamera untuk cek "sudah punya?".
+   - Perlu dicek saat eksekusi: apakah `*.pages.dev` bisa dilindungi Access atau perlu domain sendiri; di mana kode halaman disimpan (folder `viewer/` di repo ini); deploy lewat Wrangler/GitHub Actions tanpa token di repo.
 
 ### Ditunda (keputusan user, 2026-12-14 & 2026-12-15)
 - **Genre per seri & statistik genre** — genre masih kosong di semua buku. Ide: isi sekali per seri, berlaku ke semua volumenya.
@@ -385,7 +387,7 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Build rilis 0.4.0 diuji 2026-12-24, dicek dengan skrip terhadap `sebelum-migrasi-v1` folder harian:
   - Uji A (`E:\dist\uji-v040`, dari v1): migrasi ke v2, 56 buku dengan semua kolom sama persis, integrity ok; `sebelum-migrasi-v1` = v1 persis; backup `otomatis` (56 buku) dan `tutup` (56 buku + sampul) utuh dan tercatat di manifest; 56/56 sampul tersimpan (sebagian kini AVIF dari Gramedia), nama file cocok dengan isi DB
   - Uji B (`E:\dist\uji-kosong`, folder kosong → Pulihkan dari Cloudflare): tidak ada backup otomatis untuk koleksi kosong; `sebelum-pulihkan` 0 buku; hasil pulihkan 56 buku (backup dari DB dev; satu-satunya beda `updated_at` satu buku yang memang diedit di dev); 56/56 sampul diambil dari R2 dan hash isinya cocok dengan namanya; pengaturan cloud ikut terpulihkan dari backup
-- [ ] Merge ke `main`, tag `v0.4.0`, Release; pasang di folder harian (isi ulang Account ID & bucket Cloudflare di sana)
+- [x] Merge ke `main` (`ecabf60`), tag `v0.4.0`, Release dipublish; terpasang di folder harian 2026-12-24 14:02 (56 buku lama sama persis, backup terunggah, 57/57 sampul, Cloudflare terisi)
 
 - Ditunda (bukan bagian v0.4.0): daftar backup bertanggal di dialog pulihkan lokal (sekarang pemilih file yang dibuka di folder backup), folder kedua lokal (D8 opsional), "Tambah ke wishlist" dari slot "+ Vol. N" di rak
 
