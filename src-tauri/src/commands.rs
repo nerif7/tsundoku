@@ -1,4 +1,5 @@
 use crate::backup::{self, BackupEntry, BackupStatus, CheckResult, CloseCheck};
+use crate::cloud::{self, CloudInfo, RemoteBackup, SyncResult};
 use crate::data::{self, BackupInfo, ImportPreview, ImportResult, RestoreResult};
 use crate::isbn;
 use crate::models::{Book, SeriesInfo, KINDS, OWNERSHIPS, SERIES_STATUSES};
@@ -452,7 +453,7 @@ pub async fn auto_backup(app: AppHandle) -> Result<Option<BackupEntry>, String> 
 
 #[tauri::command]
 pub async fn backup_status(app: AppHandle) -> Result<BackupStatus, String> {
-    with_db(app, backup::status).await
+    with_db(app, |conn, path| backup::status(conn, path, cloud::is_configured(conn))).await
 }
 
 /// Dipanggil saat jendela akan ditutup: apakah ada perubahan sejak backup terakhir.
@@ -471,6 +472,95 @@ pub async fn backup_on_close(app: AppHandle) -> Result<Option<BackupEntry>, Stri
 #[tauri::command]
 pub async fn check_backups(app: AppHandle) -> Result<Vec<CheckResult>, String> {
     with_db(app, |_, path| Ok(backup::check_all(path))).await
+}
+
+// ---------------------------------------------------------------- Cloudflare R2
+
+#[tauri::command]
+pub async fn cloud_info(app: AppHandle) -> Result<CloudInfo, String> {
+    with_db(app, |conn, _| cloud::info(conn)).await
+}
+
+/// Simpan pengaturan R2. Kunci kosong = pakai kunci yang sudah tersimpan.
+#[tauri::command]
+pub async fn cloud_save(
+    app: AppHandle,
+    account_id: String,
+    bucket: String,
+    access_key_id: Option<String>,
+    secret_access_key: Option<String>,
+) -> Result<(), String> {
+    let keys = match (access_key_id, secret_access_key) {
+        (Some(a), Some(s)) if !a.trim().is_empty() || !s.trim().is_empty() => {
+            Some(cloud::Keys { access_key_id: a, secret_access_key: s })
+        }
+        _ => None,
+    };
+    with_db(app, move |conn, _| cloud::save(conn, &account_id, &bucket, keys)).await
+}
+
+#[tauri::command]
+pub async fn cloud_clear(app: AppHandle) -> Result<(), String> {
+    with_db(app, |conn, _| cloud::clear(conn)).await
+}
+
+/// Klien R2 dari pengaturan tersimpan (database dibuka sebentar saja).
+async fn cloud_client(app: &AppHandle) -> Result<cloud::Client, String> {
+    with_db(app.clone(), |conn, _| {
+        let config = cloud::load_config(conn)?.ok_or("Cloudflare belum diatur.")?;
+        let keys = cloud::load_keys()?.ok_or("Kunci Cloudflare belum disimpan.")?;
+        Ok(cloud::Client::new(&config, keys))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn cloud_test(app: AppHandle) -> Result<(), String> {
+    let client = cloud_client(&app).await?;
+    tauri::async_runtime::spawn_blocking(move || client.test()).await.map_err(|e| e.to_string())?
+}
+
+/// Unggah backup yang belum terunggah. `None` kalau cloud belum diatur.
+/// Database hanya dikunci saat menyiapkan data, tidak selama unggahan berjalan.
+#[tauri::command]
+pub async fn cloud_sync(app: AppHandle) -> Result<Option<SyncResult>, String> {
+    let Some(input) = with_db(app.clone(), |conn, _| cloud::prepare(conn)).await? else {
+        return Ok(None);
+    };
+    let path = app.state::<DbPath>().0.clone();
+    tauri::async_runtime::spawn_blocking(move || cloud::sync(&path, &input).map(Some))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn cloud_list_backups(app: AppHandle) -> Result<Vec<RemoteBackup>, String> {
+    let client = cloud_client(&app).await?;
+    tauri::async_runtime::spawn_blocking(move || cloud::list_remote(&client)).await.map_err(|e| e.to_string())?
+}
+
+/// Unduh satu snapshot dari R2 ke folder sementara, lalu periksa seperti file backup
+/// yang dipilih manual (hasilnya dipakai dialog Pulihkan yang sama).
+#[tauri::command]
+pub async fn cloud_download_backup(app: AppHandle, key: String) -> Result<BackupInfo, String> {
+    if !key.starts_with(cloud::DB_PREFIX) || key.contains("..") {
+        return Err("Nama backup tidak valid.".into());
+    }
+    let client = cloud_client(&app).await?;
+    let name = key.trim_start_matches(cloud::DB_PREFIX).to_string();
+    let dest = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf, String> {
+        let bytes = client.get(&key)?;
+        let dir = std::env::temp_dir().join("tsundoku-dari-cloud");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dest = dir.join(&name);
+        std::fs::write(&dest, bytes).map_err(|e| format!("Gagal menyimpan unduhan: {e}"))?;
+        Ok(dest)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let (schema_version, book_count) = data::inspect_backup(&dest)?;
+    let current_count = with_db(app, |conn, _| Ok(data::all_books(conn)?.len())).await?;
+    Ok(BackupInfo { path: dest.to_string_lossy().to_string(), book_count, schema_version, current_count })
 }
 
 #[tauri::command]

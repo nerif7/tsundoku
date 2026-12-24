@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  backupDb, backupStatus, checkBackups, exportBooks, fileName, formatBackupTime, openBackupFolder,
+  backupDb, backupStatus, checkBackups, cloudSync, exportBooks, fileName, formatBackupTime, openBackupFolder,
   pickRestoreFile, previewImport,
   type BackupInfo, type BackupStatus, type ImportPreview,
 } from "../lib/dataApi";
 import { errorMessage } from "../store/bookStore";
+import { CloudSettingsDialog } from "./CloudSettingsDialog";
+import { CloudRestoreDialog } from "./CloudRestoreDialog";
 
 export type Notice = { kind: "success" | "error"; text: string };
 
@@ -20,6 +22,9 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [cloudSettings, setCloudSettings] = useState(false);
+  const [cloudRestore, setCloudRestore] = useState(false);
+  const cloudOn = !!status?.cloud_configured;
 
   // Status backup dibaca ulang setiap menu dibuka.
   useEffect(() => {
@@ -57,7 +62,13 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       hint: "Salinan terverifikasi; 10 backup manual terakhir disimpan",
       action: async () => {
         const path = await backupDb();
-        onNotice({ kind: "success", text: `Backup tersimpan: ${fileName(path)}` });
+        const saved = `Backup tersimpan: ${fileName(path)}`;
+        try {
+          const r = await cloudSync();
+          onNotice({ kind: "success", text: r ? `${saved}, dan diunggah ke Cloudflare.` : saved });
+        } catch (e) {
+          onNotice({ kind: "error", text: `${saved}. Unggah ke Cloudflare gagal (dicoba lagi nanti): ${errorMessage(e)}` });
+        }
       },
     },
     {
@@ -91,6 +102,32 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       hint: "Otomatis harian, saat tutup, manual, sebelum import/pulihkan",
       action: () => openBackupFolder(),
     },
+    {
+      sep: true,
+      label: "Cloudflare R2…",
+      hint: cloudOn ? "Pengaturan salinan di Cloudflare" : "Belum diatur: simpan salinan di luar laptop",
+      action: async () => setCloudSettings(true),
+    },
+    ...(cloudOn
+      ? [
+          {
+            label: "Unggah sekarang",
+            hint: "Kirim backup yang belum terunggah",
+            action: async () => {
+              const r = await cloudSync();
+              onNotice({
+                kind: "success",
+                text: r && r.uploaded > 0 ? `${r.uploaded} backup diunggah ke Cloudflare.` : "Semua backup sudah ada di Cloudflare.",
+              });
+            },
+          },
+          {
+            label: "Pulihkan dari Cloudflare…",
+            hint: "Untuk laptop baru atau folder backup yang hilang",
+            action: async () => setCloudRestore(true),
+          },
+        ]
+      : []),
     {
       sep: true,
       label: "Export JSON",
@@ -150,6 +187,17 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
                   : "Belum ada"}
               </p>
               {status.warning && <p className="mt-0.5 text-xs text-danger">{status.warning}</p>}
+              {status.cloud_configured && (
+                <p className="mt-1 text-xs text-muted">
+                  Cloudflare:{" "}
+                  {status.pending_upload > 0
+                    ? `${status.pending_upload} belum terunggah`
+                    : status.last_upload
+                      ? `terunggah ${formatBackupTime(status.last_upload)}`
+                      : "belum ada unggahan"}
+                </p>
+              )}
+              {status.cloud_warning && <p className="mt-0.5 text-xs text-danger">{status.cloud_warning}</p>}
             </div>
           )}
           {items.map((it) => (
@@ -166,6 +214,16 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
             </button>
           ))}
         </div>
+      )}
+      {cloudSettings && <CloudSettingsDialog onClose={() => setCloudSettings(false)} onNotice={onNotice} />}
+      {cloudRestore && (
+        <CloudRestoreDialog
+          onClose={() => setCloudRestore(false)}
+          onPicked={(info) => {
+            setCloudRestore(false);
+            onRestorePick(info);
+          }}
+        />
       )}
     </div>
   );

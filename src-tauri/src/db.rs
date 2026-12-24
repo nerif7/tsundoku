@@ -518,3 +518,26 @@ mod tests {
         assert_eq!(fk, 0);
     }
 }
+
+// ---------------------------------------------------------------- settings
+
+/// Nilai pengaturan di tabel `settings`. **Jangan simpan kunci/token di sini** (ikut backup).
+pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn delete_setting(conn: &Connection, key: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM settings WHERE key = ?1", [key]).map(|_| ()).map_err(|e| e.to_string())
+}

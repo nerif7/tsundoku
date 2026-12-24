@@ -45,12 +45,18 @@ export interface BackupEntry {
   fingerprint: string;
   books: number;
   series: number;
+  /** Waktu unggah ke Cloudflare R2; tidak ada = belum (antrean). */
+  uploaded?: string | null;
 }
 
 export interface BackupStatus {
   last: BackupEntry | null;
   count: number;
   warning: string | null;
+  cloud_configured: boolean;
+  last_upload: string | null;
+  pending_upload: number;
+  cloud_warning: string | null;
 }
 
 export interface CloseCheck {
@@ -75,6 +81,49 @@ export const closeCheck = () => invoke<CloseCheck>("close_check");
 export const backupOnClose = () => invoke<BackupEntry | null>("backup_on_close");
 
 export const checkBackups = () => invoke<CheckResult[]>("check_backups");
+
+// ---- Cloudflare R2 (kunci hanya dikirim saat disimpan; tidak pernah dibaca balik)
+
+export interface CloudInfo {
+  account_id: string | null;
+  bucket: string | null;
+  /** Kunci tersimpan di Windows Credential Manager. */
+  has_keys: boolean;
+}
+
+export interface SyncResult {
+  uploaded: number;
+  deleted: number;
+}
+
+export interface RemoteBackup {
+  key: string;
+  kind: "otomatis" | "tutup" | "manual";
+  created_at: string;
+  size: number;
+}
+
+export const cloudInfo = () => invoke<CloudInfo>("cloud_info");
+
+/** Kunci kosong = tetap pakai kunci yang tersimpan. */
+export const cloudSave = (accountId: string, bucket: string, accessKeyId?: string, secretAccessKey?: string) =>
+  invoke<void>("cloud_save", { accountId, bucket, accessKeyId, secretAccessKey });
+
+export const cloudClear = () => invoke<void>("cloud_clear");
+export const cloudTest = () => invoke<void>("cloud_test");
+
+/** null kalau cloud belum diatur. */
+export const cloudSync = () => invoke<SyncResult | null>("cloud_sync");
+
+export const cloudListBackups = () => invoke<RemoteBackup[]>("cloud_list_backups");
+export const cloudDownloadBackup = (key: string) => invoke<BackupInfo>("cloud_download_backup", { key });
+
+/** Jalankan `cloudSync`, tapi menyerah menunggu setelah `ms` (unggahan dilanjutkan lain kali). */
+export async function cloudSyncWithin(ms: number): Promise<"ok" | "timeout" | "off"> {
+  const timeout = new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms));
+  const run = cloudSync().then((r) => (r ? ("ok" as const) : ("off" as const)));
+  return Promise.race([run, timeout]);
+}
 
 /** "2026-12-23 09:12:00" -> "hari ini 09:12" / "kemarin 22:05" / "20 Des 2026 09:12" */
 export function formatBackupTime(t: string): string {

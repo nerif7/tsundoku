@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 lapisan data + edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅ 2026-12-23; berikutnya tahap 4 unggah ke Cloudflare R2).
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1 schema + migrasi ✅ `8272768`; tahap 2 edit seri/kepemilikan/hapus dengan Batalkan ✅ `3af7b1d`; tahap 3 mesin backup lokal ✅; tahap 4 unggah ke Cloudflare R2 ✅ 2026-12-24; berikutnya tahap 5 sampul lokal).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -114,6 +114,7 @@ tsundoku/
 │   ├── components/SeriesDetail.tsx  # Grid satu seri + data seri (dibuka dari SeriesView)
 │   ├── components/SeriesEditDialog.tsx  # Dialog Edit Seri (nama, jenis, status terbit, genre, ...)
 │   ├── components/TagInput.tsx  # Input genre berbentuk chip + GenreChips (tampilan)
+│   ├── components/CloudSettingsDialog.tsx, CloudRestoreDialog.tsx  # Pengaturan R2; pilih snapshot di R2 untuk dipulihkan
 │   ├── components/CloseBackupDialog.tsx  # Pengingat backup saat aplikasi ditutup
 │   ├── components/OwnershipBadge.tsx, UndoToasts.tsx  # Badge kepemilikan; notifikasi hapus + Batalkan 5 detik
 │   ├── components/DataMenu.tsx, ImportDialog.tsx, RestoreDialog.tsx  # Menu Data, ringkasan import, konfirmasi pulihkan
@@ -130,6 +131,7 @@ tsundoku/
 │   │   ├── isbn.rs           # Rapikan & cek checksum ISBN
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
 │   │   ├── backup.rs         # Mesin backup lokal: sidik jari, snapshot terverifikasi, manifest.json, retensi, pengingat tutup + tes
+│   │   ├── cloud.rs          # Cloudflare R2: SigV4, klien S3 (put/get/delete/list), sync antrean, retensi di R2, kunci di Credential Manager + tes
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
 │   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
@@ -197,6 +199,12 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan 
   - Manifest rusak → disimpan sebagai `manifest.rusak.json`, mulai daftar baru. File backup yang dihapus manual hilang dari daftar. Sisa `*.db.tmp` dibersihkan saat aplikasi dibuka.
   - Pengingat tutup: `onCloseRequested` → `flushDeletes` → `close_check` (sidik jari vs backup terakhir, ringkasan "2 buku ditambah, 1 diubah" dari perbandingan dengan file backup terakhir) → dialog Batal / Tutup tanpa backup / Backup & tutup. Kalau pemeriksaan gagal, jendela tetap tertutup.
   - Command backup berjalan di thread terpisah (`with_db` + `spawn_blocking`). Menu Data menampilkan "Backup terakhir" + peringatan (belum ada backup / lebih dari 7 hari) dan "Periksa semua backup".
+- **Cloudflare R2** (`cloud.rs`, tahap 4): bucket privat; isi `db/<nama backup>.db`, `snapshot/tsundoku-terbaru.json` (export v2), `manifest.json`. Request ditandatangani sendiri (AWS SigV4, region `auto`) lewat `ureq`; tanda tangan diuji terhadap nilai acuan dari botocore. PUT S3 atomik, jadi tidak perlu nama sementara.
+  - **Kunci (Access Key ID + Secret) hanya di Windows Credential Manager** (crate `keyring`, layanan `tsundoku-r2`). Tidak pernah di database, file, log, tes, atau pesan error, dan tidak pernah dikirim balik ke tampilan. Account ID dan bucket di `settings` (`cloud.account_id`, `cloud.bucket`). Repo publik: jangan pernah menulis Account ID/bucket/kunci asli ke kode atau tes.
+  - Antrean: `BackupEntry.uploaded` (waktu unggah) di `manifest.json`; kosong = belum. `cloud_sync` mengunggah yang belum (terlama dulu), lalu JSON, lalu retensi `db/` di R2 (aturan sama dengan lokal, dihitung dari isi R2 sendiri, hanya nama backup buatan mesin yang dihapus), lalu manifest. Tidak ada unggahan kalau antrean kosong. Database hanya dikunci saat menyiapkan data (`cloud::prepare`), tidak selama jaringan.
+  - Kapan: setelah backup otomatis saat dibuka (diam-diam; gagal = tetap di antrean), setelah "Backup sekarang", di "Backup & tutup" (paling lama 15 detik, lalu jendela tetap ditutup), dan "Unggah sekarang". `MANIFEST_LOCK` di `backup.rs` mencegah backup dan unggah menulis manifest bersamaan.
+  - Menu Data: status "Cloudflare: N belum terunggah / terunggah …", peringatan kalau tertunda > 3 hari, "Cloudflare R2…" (pengaturan + Simpan & uji), "Unggah sekarang", "Pulihkan dari Cloudflare…" (unduh ke folder temp `tsundoku-dari-cloud`, lalu dialog Pulihkan yang biasa).
+  - Tes ujung-ke-ujung (diabaikan bawaan): `moto_server -p 5055` lalu `TSUNDOKU_S3_TEST_URL=http://localhost:5055 cargo test s3_tiruan -- --ignored`.
 - **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
@@ -337,6 +345,13 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Backup otomatis harian saat dibuka (setelah koleksi dimuat), pengingat saat ditutup (`CloseBackupDialog.tsx`), backup manual lewat mesin yang sama (`manual_…`, 10 terakhir; sebelumnya `books_…`, 5 terakhir)
 - [x] Menu Data: status backup terakhir + peringatan, "Periksa semua backup"
 - [x] Tes: 31 lulus (baru 10: sidik jari, lewati kalau sama, sekali sehari, sisa .tmp, ringkasan tutup, retensi 400 hari, sebelum-… per jenis, manifest/backup rusak, status); salinan DB asli: backup otomatis 56 buku terverifikasi
+
+**Schema v2 tahap 4: unggah ke Cloudflare R2** (2026-12-24)
+- [x] R2 diaktifkan, bucket privat `tsundoku` (Standard, public access mati) dibuat di dashboard
+- [x] Modul `cloud.rs` + command `cloud_info/save/clear/test/sync/list_backups/download_backup`; crate baru `ureq`, `hmac`, `keyring`
+- [x] Dialog Cloudflare R2, status & item cloud di menu Data, unggah saat dibuka / backup manual / Backup & tutup, Pulihkan dari Cloudflare
+- [x] Tes: 35 lulus (baru: tanda tangan = botocore, XML daftar objek, validasi pengaturan, format waktu) + uji ujung-ke-ujung terhadap S3 tiruan (moto): unggah, retensi di R2, objek lain tidak disentuh, isi unduhan sama persis, antrean, daftar pulihkan, bucket salah
+- Belum diuji dengan R2 asli dan Credential Manager asli (butuh token dari user)
 - Belum (tahap 6 di `plan.md`): filter jenis/genre di toolbar, menu "Kelola genre", wishlist tidak dihitung di statistik, "Tambahkan kembali" dari `terhapus.jsonl`
 
 ---

@@ -26,4 +26,7 @@ rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 regex = "1"
 tauri-plugin-dialog = "2"
 sha2 = "0.10"
+hmac = "0.12"
+ureq = "2"
+keyring = { version = "3", features = ["windows-native"] }
 

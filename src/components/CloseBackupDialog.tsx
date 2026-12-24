@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { backupOnClose, type CloseCheck } from "../lib/dataApi";
+import { backupOnClose, cloudSyncWithin, type CloseCheck } from "../lib/dataApi";
 import { errorMessage } from "../store/bookStore";
 import { Dialog } from "./Dialog";
 
@@ -14,6 +14,7 @@ interface Props {
 /** Pengingat saat aplikasi ditutup dan ada perubahan sejak backup terakhir. */
 export function CloseBackupDialog({ check, onCloseApp, onCancel }: Props) {
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState("Membuat backup…");
   const [error, setError] = useState<string | null>(null);
 
   async function backupAndClose() {
@@ -21,6 +22,10 @@ export function CloseBackupDialog({ check, onCloseApp, onCancel }: Props) {
     setError(null);
     try {
       await backupOnClose();
+      // Unggah ke Cloudflare paling lama 15 detik; kalau belum selesai atau offline,
+      // aplikasi tetap ditutup dan unggahan dicoba lagi saat dibuka berikutnya.
+      setStep("Mengunggah ke Cloudflare…");
+      await cloudSyncWithin(15_000).catch(() => "gagal");
       await onCloseApp();
     } catch (e) {
       setError(errorMessage(e));
@@ -46,7 +51,7 @@ export function CloseBackupDialog({ check, onCloseApp, onCancel }: Props) {
       </button>
       <button type="button" onClick={backupAndClose} disabled={busy} autoFocus
         className="h-10 px-5 bg-accent text-on-accent rounded-lg text-sm font-medium hover:bg-accent-hover transition-colors disabled:opacity-60 disabled:cursor-wait">
-        {busy ? "Membuat backup…" : "Backup & tutup"}
+        {busy ? step : "Backup & tutup"}
       </button>
     </>
   );

@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
-import { autoBackup, closeCheck, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
+import { autoBackup, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
 import { CloseBackupDialog } from "./components/CloseBackupDialog";
 import type { Book, BookFormData } from "./types";
 import { errorMessage, findSeries, useBookStore, useFilteredBooks } from "./store/bookStore";
@@ -98,7 +98,12 @@ export default function App() {
   useEffect(() => {
     fetchBooks()
       .then(() => autoBackup())
-      .catch((e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }));
+      .then(
+        // Unggah antrean ke Cloudflare di latar belakang. Gagal (mis. offline) tidak
+        // diberitahukan di sini: statusnya terlihat di menu Data dan dicoba lagi nanti.
+        () => cloudSync().catch(() => {}),
+        (e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }),
+      );
   }, []);
 
   function openAdd(initial?: Partial<BookFormData>) {

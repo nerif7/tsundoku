@@ -22,6 +22,11 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Satu proses saja yang boleh membaca-ubah-tulis `manifest.json` pada satu waktu
+/// (backup dan unggah ke cloud berjalan di thread berbeda).
+static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
 
 pub const MANIFEST: &str = "manifest.json";
 
@@ -70,6 +75,9 @@ pub struct BackupEntry {
     pub fingerprint: String,
     pub books: i64,
     pub series: i64,
+    /// Waktu lokal saat berhasil diunggah ke Cloudflare R2; kosong = belum (antrean).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uploaded: Option<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -215,6 +223,7 @@ fn verify(path: &Path, expected_fp: &str) -> Result<(), String> {
 /// Buat backup jenis `kind`. Kalau `force` = false dan data sama persis dengan backup
 /// terakhir, tidak ada yang dibuat (`Ok(None)`).
 pub fn create(conn: &Connection, db_path: &Path, kind: Kind, force: bool) -> Result<Option<BackupEntry>, String> {
+    let _guard = MANIFEST_LOCK.lock().map_err(|e| e.to_string())?;
     let dir = backup_dir(db_path);
     fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder backup: {e}"))?;
     let mut manifest = load_manifest(db_path);
@@ -254,6 +263,7 @@ pub fn create(conn: &Connection, db_path: &Path, kind: Kind, force: bool) -> Res
         fingerprint: fp,
         books,
         series,
+        uploaded: None,
     };
     manifest.entries.push(entry.clone());
     let today = local_time(conn, "%Y-%m-%d")?;
@@ -310,27 +320,48 @@ fn month_number(date: &str) -> Option<i64> {
 /// - manual: 10 terakhir;
 /// - `sebelum-…`: 10 terakhir per jenis (file di luar manifest).
 pub fn prune(dir: &Path, manifest: &mut Manifest, today: &str) {
-    let Some(today_day) = day_number(today) else { return };
-    let today_month = month_number(today).unwrap_or(0);
+    let items: Vec<(&str, &str, &str)> = manifest
+        .entries
+        .iter()
+        .map(|e| (e.file.as_str(), e.kind.as_str(), e.created_at.as_str()))
+        .collect();
+    let Some(keep) = keep_set(&items, today) else { return };
+    manifest.entries.retain(|e| {
+        if keep.contains(&e.file) {
+            true
+        } else {
+            let _ = fs::remove_file(dir.join(&e.file));
+            false
+        }
+    });
+    prune_before_backups(dir);
+}
+
+/// Aturan retensi untuk daftar `(nama, jenis, waktu)`: nama yang disimpan.
+/// Dipakai untuk folder backup lokal dan untuk isi `db/` di Cloudflare R2.
+/// `None` kalau `today` tidak terbaca (tidak ada yang boleh dihapus).
+pub fn keep_set(items: &[(&str, &str, &str)], today: &str) -> Option<HashSet<String>> {
+    let today_day = day_number(today)?;
+    let today_month = month_number(today)?;
     let mut keep: HashSet<String> = HashSet::new();
 
     // Terbaru dulu.
-    let mut sorted: Vec<&BackupEntry> = manifest.entries.iter().collect();
-    sorted.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    let mut sorted: Vec<&(&str, &str, &str)> = items.iter().collect();
+    sorted.sort_by(|a, b| b.2.cmp(a.2));
 
     let mut seen_week = HashSet::new();
     let mut seen_month = HashSet::new();
     let mut manual = 0;
-    for e in &sorted {
-        if e.kind == Kind::Manual.name() {
+    for &&(file, kind, created_at) in &sorted {
+        if kind == Kind::Manual.name() {
             if manual < KEEP_MANUAL {
-                keep.insert(e.file.clone());
+                keep.insert(file.to_string());
             }
             manual += 1;
             continue;
         }
-        let (Some(day), Some(month)) = (day_number(&e.created_at), month_number(&e.created_at)) else {
-            keep.insert(e.file.clone()); // tanggal tidak terbaca: jangan dihapus
+        let (Some(day), Some(month)) = (day_number(created_at), month_number(created_at)) else {
+            keep.insert(file.to_string()); // tanggal tidak terbaca: jangan dihapus
             continue;
         };
         let week = week_number(day);
@@ -340,20 +371,55 @@ pub fn prune(dir: &Path, manifest: &mut Manifest, today: &str) {
             || (newest_of_week && week_number(today_day) - week < KEEP_WEEKS)
             || (newest_of_month && today_month - month < KEEP_MONTHS)
         {
-            keep.insert(e.file.clone());
+            keep.insert(file.to_string());
         }
     }
+    Some(keep)
+}
 
-    manifest.entries.retain(|e| {
-        if keep.contains(&e.file) {
-            true
-        } else {
-            let _ = fs::remove_file(dir.join(&e.file));
-            false
-        }
-    });
+/// `otomatis_2026-12-23_091200.db` (atau `…_091200_2.db`) → (jenis, "2026-12-23 09:12:00").
+/// `None` untuk nama yang bukan backup buatan mesin ini.
+pub fn parse_backup_name(name: &str) -> Option<(&'static str, String)> {
+    let stem = name.strip_suffix(".db")?;
+    let (kind, rest) = stem.split_once('_')?;
+    let kind = [Kind::Auto, Kind::Close, Kind::Manual].into_iter().find(|k| k.name() == kind)?.name();
+    let date = rest.get(0..10)?;
+    let time = rest.get(11..17)?;
+    day_number(date)?;
+    if rest.as_bytes().get(10) != Some(&b'_') || !time.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let extra = &rest[17..];
+    let extra_ok = extra.is_empty()
+        || (extra.len() > 1 && extra.starts_with('_') && extra[1..].bytes().all(|b| b.is_ascii_digit()));
+    if !extra_ok {
+        return None;
+    }
+    Some((kind, format!("{date} {}:{}:{}", &time[0..2], &time[2..4], &time[4..6])))
+}
 
-    prune_before_backups(dir);
+/// Backup yang belum diunggah, terlama dulu.
+pub fn pending_uploads(db_path: &Path) -> Vec<BackupEntry> {
+    let mut v: Vec<BackupEntry> = load_manifest(db_path).entries.into_iter().filter(|e| e.uploaded.is_none()).collect();
+    v.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    v
+}
+
+/// Tandai satu backup sudah diunggah (`at` = waktu lokal).
+pub fn mark_uploaded(db_path: &Path, file: &str, at: &str) -> Result<(), String> {
+    let _guard = MANIFEST_LOCK.lock().map_err(|e| e.to_string())?;
+    let mut m = load_manifest(db_path);
+    if let Some(e) = m.entries.iter_mut().find(|e| e.file == file) {
+        e.uploaded = Some(at.to_string());
+        save_manifest(db_path, &m)?;
+    }
+    Ok(())
+}
+
+/// Isi `manifest.json` lokal apa adanya (untuk diunggah).
+pub fn manifest_bytes(db_path: &Path) -> Option<Vec<u8>> {
+    let _guard = MANIFEST_LOCK.lock().ok()?;
+    fs::read(manifest_path(db_path)).ok()
 }
 
 /// `sebelum-import_2026-12-16_080110.db` → jenis `sebelum-import`; simpan 10 terakhir per jenis.
@@ -391,9 +457,20 @@ pub struct BackupStatus {
     pub count: usize,
     /// Peringatan untuk ditampilkan (mis. backup terakhir sudah lama).
     pub warning: Option<String>,
+    /// Cloudflare R2 sudah diatur (bucket + kunci).
+    pub cloud_configured: bool,
+    /// Waktu unggah terakhir yang berhasil.
+    pub last_upload: Option<String>,
+    /// Backup yang belum terunggah.
+    pub pending_upload: usize,
+    /// Peringatan cloud (mis. tertunda lebih dari 3 hari).
+    pub cloud_warning: Option<String>,
 }
 
-pub fn status(conn: &Connection, db_path: &Path) -> Result<BackupStatus, String> {
+/// Peringatan kalau ada backup yang belum terunggah lebih lama dari ini (hari).
+pub const WARN_PENDING_DAYS: i64 = 3;
+
+pub fn status(conn: &Connection, db_path: &Path, cloud_configured: bool) -> Result<BackupStatus, String> {
     let m = load_manifest(db_path);
     let last = last_entry(&m).cloned();
     let today = day_number(&local_time(conn, "%Y-%m-%d")?).unwrap_or(0);
@@ -404,7 +481,24 @@ pub fn status(conn: &Connection, db_path: &Path) -> Result<BackupStatus, String>
             _ => None,
         },
     };
-    Ok(BackupStatus { last, count: m.entries.len(), warning })
+    let pending: Vec<&BackupEntry> = m.entries.iter().filter(|e| e.uploaded.is_none()).collect();
+    let last_upload = m.entries.iter().filter_map(|e| e.uploaded.clone()).max();
+    let oldest_pending = pending.iter().filter_map(|e| day_number(&e.created_at)).min();
+    let cloud_warning = match oldest_pending {
+        Some(d) if cloud_configured && today - d > WARN_PENDING_DAYS => {
+            Some(format!("Ada backup yang belum terunggah sejak {} hari lalu.", today - d))
+        }
+        _ => None,
+    };
+    Ok(BackupStatus {
+        last,
+        count: m.entries.len(),
+        warning,
+        cloud_configured,
+        last_upload,
+        pending_upload: if cloud_configured { pending.len() } else { 0 },
+        cloud_warning,
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -643,6 +737,7 @@ mod tests {
             fingerprint: created_at.into(),
             books: 1,
             series: 0,
+            uploaded: None,
         }
     }
 
@@ -756,17 +851,17 @@ mod tests {
     #[test]
     fn status_memberi_peringatan() {
         let (conn, db) = setup("status");
-        let s = status(&conn, &db).unwrap();
+        let s = status(&conn, &db, false).unwrap();
         assert!(s.last.is_none() && s.warning.is_some());
         create(&conn, &db, Kind::Auto, false).unwrap();
-        let s = status(&conn, &db).unwrap();
+        let s = status(&conn, &db, false).unwrap();
         assert_eq!(s.count, 1);
         assert!(s.warning.is_none());
         // Backup terakhir 10 hari lalu.
         let mut m = load_manifest(&db);
         m.entries[0].created_at = "2000-01-01 09:00:00".into();
         save_manifest(&db, &m).unwrap();
-        assert!(status(&conn, &db).unwrap().warning.unwrap().contains("hari yang lalu"));
+        assert!(status(&conn, &db, false).unwrap().warning.unwrap().contains("hari yang lalu"));
     }
 }
 

@@ -1,4 +1,5 @@
 mod backup;
+mod cloud;
 mod commands;
 mod data;
 mod isbn;
@@ -43,6 +44,13 @@ pub fn run() {
             commands::close_check,
             commands::backup_on_close,
             commands::check_backups,
+            commands::cloud_info,
+            commands::cloud_save,
+            commands::cloud_clear,
+            commands::cloud_test,
+            commands::cloud_sync,
+            commands::cloud_list_backups,
+            commands::cloud_download_backup,
             commands::open_backup_folder,
             commands::export_books,
             commands::preview_import,
