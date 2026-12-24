@@ -1,11 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
-import { fileName, type BackupInfo, type ImportPreview } from "./lib/dataApi";
+import { autoBackup, cacheMissingCovers, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
+import { CloseBackupDialog } from "./components/CloseBackupDialog";
 import type { Book, BookFormData } from "./types";
-import { useBookStore, useFilteredBooks } from "./store/bookStore";
+import { errorMessage, findSeries, matchesFilters, useBookStore, useFilteredBooks } from "./store/bookStore";
+import { SeriesEditDialog } from "./components/SeriesEditDialog";
+import { UndoToasts } from "./components/UndoToasts";
 import { BookCard } from "./components/BookCard";
 import { BookGridCard } from "./components/BookGridCard";
 import { BookModal } from "./components/BookModal";
@@ -18,8 +22,48 @@ import { Logo } from "./components/Logo";
 import { BooksIcon, CloseIcon, PlusIcon } from "./components/icons";
 
 export default function App() {
-  const { fetchBooks, loading, error, clearError, books: allBooks } = useBookStore();
+  const { fetchBooks, reloadBooks, loading, error, clearError, books: allBooks, series: seriesInfo, flushDeletes } = useBookStore();
+  // Seri yang sedang diedit di dialog Edit Seri.
+  const [editSeriesName, setEditSeriesName] = useState<string | null>(null);
+  const editSeries = findSeries(seriesInfo, editSeriesName);
+
+  // Saat jendela ditutup: jalankan penghapusan yang masih menunggu (tombol Batalkan),
+  // lalu ingatkan backup kalau data berubah sejak backup terakhir.
+  const [closePrompt, setClosePrompt] = useState<CloseCheck | null>(null);
+  const allowClose = useRef(false);
+  async function closeApp() {
+    allowClose.current = true;
+    await getCurrentWindow().destroy();
+  }
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        await flushDeletes();
+        if (allowClose.current) return;
+        try {
+          const check = await closeCheck();
+          if (check.changed) {
+            event.preventDefault();
+            setClosePrompt(check);
+          }
+        } catch {
+          // Pemeriksaan gagal: jangan menahan aplikasi agar tetap bisa ditutup.
+        }
+      })
+      .then((u) => (cancelled ? u() : (unlisten = u)))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [flushDeletes]);
   const books = useFilteredBooks();
+  // Rak & halaman seri menampilkan semua volume, kecuali yang tersaring oleh filter kepemilikan
+  // (bawaan: buku yang sudah dijual/dilepas tidak tampil).
+  const filterOwnership = useBookStore((s) => s.filterOwnership);
+  const shelfBooks = allBooks.filter((b) => matchesFilters(b, "all", null, filterOwnership));
   const [modalOpen, setModalOpen] = useState(false);
   const [editBook, setEditBook] = useState<Book | undefined>();
   const [preset, setPreset] = useState<Partial<BookFormData> | undefined>();
@@ -53,8 +97,20 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }
 
+  // Muat koleksi, lalu backup otomatis harian (dilewati kalau sudah ada hari ini
+  // atau data tidak berubah). Gagal backup tidak menghalangi pemakaian aplikasi.
   useEffect(() => {
-    fetchBooks();
+    fetchBooks()
+      .then(() => autoBackup())
+      .catch((e) => setNotice({ kind: "error", text: `Backup otomatis gagal: ${errorMessage(e)}` }))
+      // Sampul yang belum tersimpan lokal (buku baru saat offline, setelah pulihkan, ...).
+      .then(() => cacheMissingCovers())
+      .then((r) => (r.saved > 0 ? reloadBooks() : undefined))
+      .catch(() => {})
+      // Unggah antrean ke Cloudflare di latar belakang. Gagal (mis. offline) tidak
+      // diberitahukan di sini: statusnya terlihat di menu Data dan dicoba lagi nanti.
+      .then(() => cloudSync())
+      .catch(() => {});
   }, []);
 
   function openAdd(initial?: Partial<BookFormData>) {
@@ -101,10 +157,11 @@ export default function App() {
         ) : viewMode === "series" && openSeries ? (
           <SeriesDetail
             name={openSeries}
-            allBooks={allBooks}
+            allBooks={shelfBooks}
             onBack={() => showSeries(null)}
             onEdit={openEdit}
             onAddNext={openAdd}
+            onEditSeries={setEditSeriesName}
           />
         ) : allBooks.length === 0 ? (
           <div className="flex flex-col items-center text-center py-16 gap-3">
@@ -130,10 +187,11 @@ export default function App() {
         ) : viewMode === "series" ? (
           <SeriesView
             books={books}
-            allBooks={allBooks}
+            allBooks={shelfBooks}
             onEdit={openEdit}
             onAddNext={openAdd}
             onOpenSeries={showSeries}
+            onEditSeries={setEditSeriesName}
           />
         ) : viewMode === "list" ? (
           <div className="space-y-3">
@@ -195,6 +253,32 @@ export default function App() {
             <CloseIcon size={14} />
           </button>
         </div>
+      )}
+
+      {editSeries && (
+        <SeriesEditDialog
+          series={editSeries}
+          ownedCount={allBooks.filter((b) => b.series?.toLowerCase() === editSeries.name.toLowerCase()).length}
+          onClose={() => setEditSeriesName(null)}
+          onSaved={(saved) => {
+            // Halaman seri yang terbuka ikut nama barunya.
+            if (openSeries && openSeries.toLowerCase() === editSeries.name.toLowerCase()) {
+              setOpenSeries(saved.name);
+            }
+            setEditSeriesName(null);
+            setNotice({ kind: "success", text: `Seri "${saved.name}" disimpan.` });
+          }}
+        />
+      )}
+
+      <UndoToasts />
+
+      {closePrompt && (
+        <CloseBackupDialog
+          check={closePrompt}
+          onCloseApp={closeApp}
+          onCancel={() => setClosePrompt(null)}
+        />
       )}
 
       {modalOpen && (

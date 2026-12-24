@@ -26,7 +26,7 @@ Repo: <https://github.com/nerif7/tsundoku> · Folder kerja lokal: `E:\Private_pr
 - [x] ~~Tambah buku via ISBN lookup otomatis~~ — dibatalkan, diganti input manual
 - [x] Tambah buku manual (ISBN opsional)
 - [x] List koleksi buku dengan cover art (URL atau file lokal), tampilan list & grid
-- [x] Edit & hapus buku (hapus dengan konfirmasi dua klik: ikon tempat sampah di tampilan list, dan tombol "Hapus" di form edit untuk semua tampilan)
+- [x] Edit & hapus buku (sejak tahap 2 schema v2: hapus sekali klik + tombol Batalkan 5 detik; sebelumnya konfirmasi dua klik)
 - [x] Status baca: `Belum Dibaca` / `Sedang Dibaca` / `Selesai`
 - [x] Search & filter koleksi
 
@@ -50,7 +50,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Tidak memakai `tauri-action`: build lewat `npm run tauri build -- --no-bundle` + `gh release` (lebih sedikit action pihak ketiga dengan izin tulis).
    - Belum dikerjakan (opsional): kunci versi Rust lewat `rust-toolchain.toml` supaya build CI = lokal.
    - **Updater otomatis (plugin updater Tauri) sengaja ditunda**: butuh kunci tanda tangan (hilang = tidak bisa update, bocor = risiko update palsu), dan update satu klik bisa membawa migrasi DB tanpa persiapan.
-2. ⭐ **Schema v2 + backup otomatis** — **berikutnya**, di branch `feat/data-v2-backup`. Rencana lengkap & keputusan user ada di `plan.md` (menggantikan rancangan "folder kedua" di bawah: lokasi kedua sekarang Cloudflare R2, pengingat saat ditutup, hapus dengan Batalkan 5 detik). Catatan lama di bawah ini disimpan sebagai riwayat.
+2. ⭐ **Schema v2 + backup otomatis** — **sedang dikerjakan**, di branch `feat/data-v2-backup` (tahap 1–6 ✅; tahap 7 uji akhir & rilis v0.4.0 sedang berjalan 2026-12-24: versi sudah 0.4.0 di branch).
    - Saat aplikasi dibuka: kalau belum ada backup hari ini, buat `backup/otomatis_<tanggal>.db` (pola nama terpisah dari backup manual `books_…` dan `sebelum-…`), simpan ±7 terakhir.
    - Yang paling penting: **salin juga ke folder kedua yang dipilih user** (mis. folder OneDrive/Google Drive yang tersinkron). Alasannya, `backup/` ada di disk yang sama dengan `books.db` (`E:\`), jadi disk rusak, laptop hilang, atau install ulang yang memformat E: menghapus DB dan semua backup sekaligus. Backup harian yang hanya lokal hanya melindungi dari salah edit/hapus yang baru disadari beberapa hari kemudian.
    - Yang sudah terlindungi tanpa fitur ini: backup otomatis sebelum migrasi/import/pulihkan, hapus dua klik per buku, SQLite jarang rusak.
@@ -104,29 +104,39 @@ tsundoku/
 │   ├── App.tsx               # Layout utama, banner error, pilih tampilan seri (default)/list/grid/detail seri
 │   ├── main.tsx              # Entry: import font (@fontsource), initTheme(), render App
 │   ├── index.css             # Tema Washi: token warna terang/gelap, font, radius (satu-satunya tempat warna)
-│   ├── types.ts              # Book, BookFormData, ReadStatus, SortKey
+│   ├── types.ts              # Book, BookFormData, SeriesInfo, ReadStatus, SortKey, label jenis/kepemilikan/status terbit
 │   ├── components/           # BookCard, BookGridCard, BookModal, Toolbar, StatsBar, StatusBadge
 │   ├── components/Dialog.tsx # Kerangka dialog bersama (judul, tutup, Esc, footer)
 │   ├── components/Cover.tsx  # Sampul buku + sampul pengganti (warna & inisial/nomor volume)
 │   ├── components/icons.tsx  # Ikon SVG bersama (jangan pakai emoji di UI)
 │   ├── components/Logo.tsx, ThemeToggle.tsx  # Logo header (ikut tema), tombol terang/gelap
 │   ├── components/SeriesView.tsx  # Tampilan "rak": satu rak per seri + rak bertingkat "Tanpa seri", slot "+ Vol. N"
-│   ├── components/SeriesDetail.tsx  # Grid satu seri (dibuka dari SeriesView)
+│   ├── components/SeriesDetail.tsx  # Grid satu seri + data seri (dibuka dari SeriesView)
+│   ├── components/SeriesEditDialog.tsx  # Dialog Edit Seri (nama, jenis, status terbit, genre, ...)
+│   ├── components/TagInput.tsx  # Input genre berbentuk chip + GenreChips (tampilan)
+│   ├── components/CloudSettingsDialog.tsx, CloudRestoreDialog.tsx  # Pengaturan R2; pilih snapshot di R2 untuk dipulihkan
+│   ├── components/GenreManagerDialog.tsx, DeletedBooksDialog.tsx  # Kelola genre; tambahkan kembali dari terhapus.jsonl
+│   ├── components/CloseBackupDialog.tsx  # Pengingat backup saat aplikasi ditutup
+│   ├── components/OwnershipBadge.tsx, UndoToasts.tsx  # Badge kepemilikan; notifikasi hapus + Batalkan 5 detik
 │   ├── components/DataMenu.tsx, ImportDialog.tsx, RestoreDialog.tsx  # Menu Data, ringkasan import, konfirmasi pulihkan
 │   ├── lib/series.ts         # Deteksi seri/volume dari judul (kembar dengan series.rs)
 │   ├── lib/dataApi.ts        # Pembungkus command backup/export/import
 │   ├── lib/theme.ts          # Mode terang/gelap: ikut sistem, pilihan manual disimpan di localStorage
-│   └── store/bookStore.ts    # Zustand store + useFilteredBooks (filter & sort di client)
+│   └── store/bookStore.ts    # Zustand store (buku, seri, genre, hapus tertunda) + useFilteredBooks (filter & sort di client)
 ├── public/icon.svg           # Ikon (favicon & logo header), salinan icon-source.svg
 ├── src-tauri/                # Rust backend
 │   ├── src/
 │   │   ├── main.rs
 │   │   ├── lib.rs            # Setup app, lokasi DB, registrasi command
-│   │   ├── models.rs         # struct Book
+│   │   ├── models.rs         # struct Book, SeriesInfo, daftar nilai jenis/kepemilikan/status terbit
+│   │   ├── isbn.rs           # Rapikan & cek checksum ISBN
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
+│   │   ├── backup.rs         # Mesin backup lokal: sidik jari, snapshot terverifikasi, manifest.json, retensi, pengingat tutup + tes
+│   │   ├── cloud.rs          # Cloudflare R2: SigV4, klien S3 (put/get/delete/list), sync antrean, retensi di R2, kunci di Credential Manager + tes
+│   │   ├── covers.rs         # Sampul lokal: unduh/dekode, cek jenis gambar, simpan covers\<sha256>.<ext>, rapikan yang tak terpakai + tes
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
-│   │   └── commands.rs       # CRUD + validasi + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
+│   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
 │   ├── icons/icon-source.svg # Sumber ikon; semua icons/*.png, .ico, .icns dibuat darinya
 │   └── tauri.conf.json       # productName "Tsundoku", versi, jendela, bundle NSIS
 ├── README.md
@@ -137,35 +147,86 @@ Catatan: `googleBooks.ts` dan `gramedia_product.rs` (lihat Progress 2026-06-01) 
 
 ---
 
-## Schema Database (SQLite)
+## Schema Database (SQLite) — v2
+
+Rencana lengkap & alasannya: `plan.md`. Ringkasnya: data per seri di tabel `series`, genre sebagai tag, pengaturan di `settings`.
 
 ```sql
+CREATE TABLE series (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  original_title TEXT,
+  kind           TEXT NOT NULL DEFAULT 'light_novel',  -- light_novel | manga | novel | lainnya
+  status         TEXT NOT NULL DEFAULT 'tidak_tahu',   -- ongoing | tamat | hiatus | tidak_tahu
+  latest_volume  REAL,                                 -- volume terakhir terbit di Indonesia (manual)
+  follow         INTEGER NOT NULL DEFAULT 1,           -- 1 = masih diikuti
+  description    TEXT,
+  notes          TEXT,
+  created_at, updated_at DATETIME
+);
 CREATE TABLE books (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  isbn        TEXT,
+  isbn        TEXT,                    -- tanpa tanda hubung/spasi; ISBN-10/13 dicek checksum di form; kode lain (mis. kode Gramedia) boleh
   title       TEXT NOT NULL,
-  author      TEXT,
-  publisher   TEXT,
-  year        INTEGER,
-  pages       INTEGER,
-  genre       TEXT,
-  cover_url   TEXT,
+  author, publisher TEXT, year, pages INTEGER,
+  cover_url   TEXT,                    -- sumber gambar (link atau data URL lama)
   description TEXT,
-  status      TEXT DEFAULT 'unread',  -- unread | reading | finished
-  rating      INTEGER,                -- 1-5, nullable
+  status      TEXT NOT NULL DEFAULT 'unread',   -- unread | reading | finished
+  rating      INTEGER,                          -- 1-5 atau NULL
   notes       TEXT,
-  created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-  updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
-  series      TEXT,                   -- v1: nama seri, nullable
-  volume      REAL                    -- v1: nomor volume (REAL supaya 4.5 bisa)
+  series_id   INTEGER REFERENCES series(id) ON DELETE SET NULL,
+  volume      REAL,                             -- REAL supaya 4.5 bisa
+  kind        TEXT,                             -- hanya buku lepas; volume seri ikut series.kind
+  language    TEXT NOT NULL DEFAULT 'id',
+  ownership   TEXT NOT NULL DEFAULT 'owned',    -- owned | wishlist | loaned | sold
+  loaned_to   TEXT,
+  cover_file  TEXT,                             -- nama file di covers/ (tahap sampul lokal)
+  created_at, updated_at DATETIME
 );
+CREATE TABLE tags (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE);
+CREATE TABLE series_tags (series_id → series ON DELETE CASCADE, tag_id → tags, PRIMARY KEY (series_id, tag_id));
+CREATE TABLE book_tags   (book_id → books ON DELETE CASCADE,   tag_id → tags, PRIMARY KEY (book_id, tag_id));
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);      -- JANGAN simpan token di sini (ikut backup)
 ```
+
+- **Genre**: volume seri memakai genre seri (`series_tags`); buku lepas memakai `book_tags`. Di API (`Book.genre`) tetap satu teks dipisah koma.
+- **API `Book`** tetap punya `series` (nama) dan `genre` (teks), plus field v2 opsional. Field v2 yang tidak dikirim (`None`) saat update tidak mengubah nilai tersimpan (`COALESCE` di `save_book`), supaya form lama tidak menghapus data.
+- Semua tulis buku lewat `commands::save_book` (dipakai form & import): rapikan ISBN (checksum hanya dicek untuk input form, lewat `validate_form`; import/backup tidak pernah ditolak karena ISBN), buat seri kalau belum ada (tanpa beda huruf besar/kecil), simpan jenis volume ke seri, atur genre, lalu `prune_unused` (hapus seri tanpa buku & tanpa data, dan tag yang tidak dipakai).
+- `PRAGMA foreign_keys = ON` di setiap koneksi; dimatikan sementara selama migrasi.
+- **Seri** diubah lewat `commands::save_series` (command `update_series`): nama (nama yang dipakai seri lain ditolak; ganti huruf besar/kecil boleh), judul asli, jenis, status terbit, volume terakhir terbit, diikuti, sinopsis, catatan, dan **seluruh** genre (daftar kosong = tanpa genre). `get_series` mengembalikan `SeriesInfo` dengan `id`; `id` tidak ditulis ke file export (import mencocokkan seri lewat nama). `get_tags` = semua nama genre untuk saran.
+- **Form buku**: untuk volume seri yang sudah ada, jenis & genre **tidak dikirim** (diatur di Edit Seri); untuk buku lepas atau seri baru, jenis & genre dikirim dari form.
+- **Backup** (`backup.rs`, tahap 3): satu backup = sidik jari SHA-256 isi tabel data (urutan tetap; kunci `settings` berawalan `status.` tidak dihitung) → `VACUUM INTO` ke `<nama>.db.tmp` → verifikasi (`integrity_check` + sidik jari salinan = asli) → ganti nama → catat di `backup/manifest.json` (file, jenis, waktu, ukuran, sidik jari, jumlah buku & seri) → rapikan.
+  - Jenis: `otomatis_…` (saat dibuka, sekali sehari, dilewati kalau data sama dengan backup terakhir), `tutup_…` (tombol "Backup & tutup" di pengingat), `manual_…` (tombol "Backup sekarang", selalu dibuat). `sebelum-…` tetap lewat `data::backup_with_prefix`, tidak masuk manifest.
+  - Koleksi kosong (0 buku dan 0 seri) tanpa backup sebelumnya tidak dibackup otomatis/saat tutup dan tidak memunculkan pengingat tutup (mis. folder baru sebelum "Pulihkan dari Cloudflare"); backup manual tetap bisa.
+  - Retensi: otomatis + tutup = semua dari 7 hari terakhir, terbaru per minggu 8 minggu (minggu ini + 7 sebelumnya), terbaru per bulan 24 bulan; manual 10; `sebelum-…` 10 per jenis. Hanya file di manifest dan `sebelum-<jenis>_<tanggal>….db` yang pernah dihapus; file lain (`books_….db` lama, `terhapus.jsonl`, `manifest.rusak.json`) tidak disentuh.
+  - Manifest rusak → disimpan sebagai `manifest.rusak.json`, mulai daftar baru. File backup yang dihapus manual hilang dari daftar. Sisa `*.db.tmp` dibersihkan saat aplikasi dibuka.
+  - Pengingat tutup: `onCloseRequested` → `flushDeletes` → `close_check` (sidik jari vs backup terakhir, ringkasan "2 buku ditambah, 1 diubah" dari perbandingan dengan file backup terakhir) → dialog Batal / Tutup tanpa backup / Backup & tutup. Kalau pemeriksaan gagal, jendela tetap tertutup.
+  - Command backup berjalan di thread terpisah (`with_db` + `spawn_blocking`). Menu Data menampilkan "Backup terakhir" + peringatan (belum ada backup / lebih dari 7 hari) dan "Periksa semua backup".
+- **Cloudflare R2** (`cloud.rs`, tahap 4): bucket privat; isi `db/<nama backup>.db`, `snapshot/tsundoku-terbaru.json` (export v2), `manifest.json`. Request ditandatangani sendiri (AWS SigV4, region `auto`) lewat `ureq`; tanda tangan diuji terhadap nilai acuan dari botocore. PUT S3 atomik, jadi tidak perlu nama sementara.
+  - **Kunci (Access Key ID + Secret) hanya di Windows Credential Manager** (crate `keyring`, layanan `tsundoku-r2`). Tidak pernah di database, file, log, tes, atau pesan error, dan tidak pernah dikirim balik ke tampilan. Account ID dan bucket di `settings` (`cloud.account_id`, `cloud.bucket`). Repo publik: jangan pernah menulis Account ID/bucket/kunci asli ke kode atau tes.
+  - Antrean: `BackupEntry.uploaded` (waktu unggah) di `manifest.json`; kosong = belum. `cloud_sync` mengunggah yang belum (terlama dulu), lalu JSON, lalu retensi `db/` di R2 (aturan sama dengan lokal, dihitung dari isi R2 sendiri, hanya nama backup buatan mesin yang dihapus), lalu manifest. Tidak ada unggahan kalau antrean kosong. Database hanya dikunci saat menyiapkan data (`cloud::prepare`), tidak selama jaringan.
+  - Kapan: setelah backup otomatis saat dibuka (diam-diam; gagal = tetap di antrean), setelah "Backup sekarang", di "Backup & tutup" (paling lama 15 detik, lalu jendela tetap ditutup), dan "Unggah sekarang". `MANIFEST_LOCK` di `backup.rs` mencegah backup dan unggah menulis manifest bersamaan.
+  - Menu Data: status "Cloudflare: N belum terunggah / terunggah …", peringatan kalau tertunda > 3 hari, "Cloudflare R2…" (pengaturan + Simpan & uji), "Unggah sekarang", "Pulihkan dari Cloudflare…" (unduh ke folder temp `tsundoku-dari-cloud`, lalu dialog Pulihkan yang biasa).
+  - Tes ujung-ke-ujung (diabaikan bawaan): `moto_server -p 5055` lalu `TSUNDOKU_S3_TEST_URL=http://localhost:5055 cargo test s3_tiruan -- --ignored`.
+- **Sampul lokal** (`covers.rs`, tahap 5): file di `covers\<sha256 isi>.<jpg|png|webp|gif|avif>` di sebelah `books.db`; `books.cover_file` = nama file, `books.cover_url` tetap link aslinya (sumber). Jenis gambar dicek dari byte pertamanya (HTML yang menyamar ditolak; pesan error menyebut isinya, mis. "halaman HTML" atau awal file dalam hex), maksimal 5 MB, unduhan 10 detik, header `Accept` meniru browser.
+  - Tampil lewat protokol `cover://localhost/<nama>` (Windows: `http://cover.localhost/<nama>`, dibuat `convertFileSrc(file, "cover")`), didaftarkan di `lib.rs`; hanya nama berpola hash yang dilayani. Urutan di `Cover.tsx`: file lokal → link asli → sampul pengganti.
+  - Sumber saat mengisi: `covers/<cover_file>` di R2 (file hilang, mis. setelah pulihkan) → `cover_url` `data:` (didekode, lalu `cover_url` dikosongkan) → link http(s). Hasil dicatat hanya kalau `cover_url`/`cover_file` belum diubah sejak mulai; `updated_at` tidak diubah.
+  - `save_book`: link sampul diganti → `cover_file` dilepas; `cover_file = ""` dari form = hapus sampul.
+  - Kapan: setelah buku disimpan (`cache_cover`, latar belakang), saat aplikasi dibuka (`cache_missing_covers`, setelah backup otomatis dan sebelum unggah), dan "Unduh semua sampul" di menu Data. File tak terpakai lebih dari 90 hari dihapus. Di R2, `covers/` hanya bertambah (sampul baru per hash), tidak pernah dihapus otomatis.
+  - Tes ujung-ke-ujung unduhan (diabaikan bawaan): server HTTP tiruan, `TSUNDOKU_HTTP_TEST_URL=http://127.0.0.1:5066 cargo test http_tiruan -- --ignored`.
+- **Genre** (tahap 6): `rename_tag` (nama yang sudah dipakai genre lain, tanpa beda huruf = digabung: semua seri & buku pindah), `delete_tag` (lepas dari semua seri & buku), `get_tag_stats` (jumlah seri & buku per genre). Dialog "Kelola genre" di menu Data.
+- **Tambahkan kembali** (tahap 6): `get_deleted_books` membaca `terhapus.jsonl` (terbaru dulu, baris rusak dilewati, `exists` = judul+seri+volume yang sama sudah ada lagi); `restore_deleted_book(index)` menyimpan buku itu sebagai buku baru (ID baru, `created_at` asli). `terhapus.jsonl` tidak pernah diubah.
+- **Filter** (tahap 6, `bookStore.ts` → `matchesFilters`): genre, jenis, kepemilikan (`active` bawaan = semua kecuali dijual). Pilihan filter hanya tampil kalau berguna (lebih dari satu jenis di koleksi, ada genre, ada buku yang bukan "dimiliki"). Rak & halaman seri memakai filter kepemilikan juga (buku dijual tidak tampil di rak secara bawaan). Statistik hanya menghitung buku dimiliki + dipinjamkan; wishlist dan dipinjamkan disebut kecil di bawah "Total buku".
+- **Menu Data** (tahap 6): status backup, "Backup sekarang", lalu tiga kelompok buka-tutup (satu terbuka pada satu waktu): Pulihkan & periksa (dari backup lokal, dari Cloudflare, buku yang terhapus, periksa semua backup, buka folder), Cloudflare (unggah sekarang, pengaturan), Koleksi & file (kelola genre, unduh semua sampul, export JSON/CSV, import). Keterangan tiap item = tooltip (`title`).
+- **Hapus**: tampilan menyembunyikan buku dan menunggu 5 detik (`UNDO_MS` di `bookStore.ts`) sebelum memanggil `delete_book`; Batalkan = database tidak pernah disentuh. Saat jendela ditutup, penghapusan yang menunggu dijalankan dulu (`onCloseRequested` → `flushDeletes`, butuh izin `core:window:allow-destroy` di `capabilities/default.json`). `delete_book` mencatat isi lengkap buku ke `backup/terhapus.jsonl` (satu baris JSON `{deleted_at, book}`) **sebelum** menghapus; kalau pencatatan gagal, buku tidak dihapus. File ini tidak dipangkas otomatis.
 
 ### Migrasi schema
 - Versi schema disimpan di `PRAGMA user_version` (lihat `src-tauri/src/db.rs` → `migrate`).
 - `CREATE TABLE` di `init_db` sengaja tetap bentuk v0; semua kolom baru lewat langkah migrasi, jadi DB lama & DB baru melewati jalur yang sama.
 - v1 (2026-12-14): tambah `series` + `volume`, index `(series COLLATE NOCASE, volume)`, isi otomatis dari judul via `series.rs`. `updated_at` tidak diubah oleh migrasi.
-- Perubahan schema berikutnya = tambah blok `if version < 2 { ... }`.
+- v2 (2026-12-16, branch `feat/data-v2-backup`): tabel `series`, `tags`, `series_tags`, `book_tags`, `settings`; tabel `books` dibangun ulang (ID dipertahankan) dengan kolom v2. Genre lama → tag; status/rating tidak valid dirapikan; ISBN hanya dirapikan (tanpa tanda hubung/spasi); kode yang bukan ISBN tetap di kolom `isbn` (keputusan user 2026-12-17). `updated_at` tidak diubah. Dicek dengan `PRAGMA foreign_key_check` sebelum commit.
+- Dry run v2 dengan salinan DB asli (2026-12-16): 56 buku, 12 seri, semua field (termasuk ISBN & catatan) & timestamp sama, 0 referensi rusak. Tes: `BOOK_MANAGER_TEST_DB=<salinan books.db v1> cargo test db_asli -- --ignored --nocapture`.
+- Perubahan schema berikutnya = tambah blok `if version < 3 { ... }`.
 
 ---
 
@@ -221,7 +282,7 @@ Review repo + perbandingan dengan folder lokal: identik. Folder lokal di-`git in
 - [x] Eighty Six Ep. 6: penulis "Asato Asato/ Shirabii" → "Asato Asato" (Shirabii = ilustrator)
 - [x] Rascal Does Not Dream of Bunny Girl Senpai: penulis → "Hajime Kamoshida" (Mizoguchi = ilustrator); seri "Rascal Does Not Dream", volume 1 → sekarang 52/56 buku punya seri, 12 seri
 - [x] "Classroom of The Elite 02/03" → "Classroom of the Elite 02/03" (konsisten dengan volume lain)
-- 3 kode Gramedia 9 digit di kolom ISBN dibiarkan (keputusan user)
+- 3 kode Gramedia 9 digit di kolom ISBN dibiarkan (keputusan user) — ditegaskan lagi 2026-12-17: tetap di kolom ISBN di schema v2
 
 **Backup, export & import** (menu "Data" di header)
 - [x] Backup manual → `backup/books_<tanggal>.db` di sebelah `books.db`, simpan 5 terakhir; tombol buka folder backup
@@ -278,6 +339,55 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Form buku & dialog: kerangka `Dialog` bersama (Esc menutup), form lebih lebar dengan sampul di kiri, status = tombol pilihan, rating = bintang yang bisa diklik
 - [x] Ikon aplikasi diganti warna Washi; semua emoji di UI diganti ikon SVG; `src/App.css` (sisa template, tidak di-import) dihapus
 - [x] Versi dinaikkan 0.2.0 → **0.3.0** (rilis tema Washi) di `tauri.conf.json`, `Cargo.toml`, `Cargo.lock`, `package.json`, `package-lock.json`; tag `v0.3.0`
+
+### 2026-12-23
+**Schema v2 tahap 1** di-commit (`8272768`, CI hijau). Database dev dipulihkan dari `sebelum-migrasi-v1_…` lalu dimigrasi ulang dengan aturan ISBN final (3 kode Gramedia tetap di kolom ISBN).
+
+**Schema v2 tahap 2: lapisan data + tampilan seri, kepemilikan, hapus dengan Batalkan** (branch `feat/data-v2-backup`)
+- [x] Command baru `get_series`, `get_tags`, `update_series`; `delete_book` mencatat ke `backup/terhapus.jsonl`
+- [x] Dialog **Edit Seri** (`SeriesEditDialog.tsx`): dari ikon pensil di header rak dan tombol "Edit seri" di halaman seri. Ganti nama seri ikut memindahkan halaman seri yang sedang terbuka
+- [x] Input genre berbentuk chip (`TagInput.tsx`): saran dari genre yang ada, Enter/koma menambah, Backspace menghapus chip terakhir, penulisan genre yang sudah ada dipakai kalau hanya beda huruf
+- [x] Halaman seri: judul asli, jenis, status terbit, "Terbit s/d Vol. N", genre, sinopsis, catatan, dan "Belum punya: Vol. x–N sudah terbit" (kalau volume terakhir terbit > volume yang dimiliki dan seri masih diikuti)
+- [x] Form buku: Jenis + Genre (buku lepas / seri baru) atau ringkasan jenis & genre seri (seri yang sudah ada); Kepemilikan, Dipinjam oleh, Bahasa edisi; ISBN pindah ke baris Tahun/Halaman
+- [x] Badge kepemilikan di kartu list & grid; di rak: label "Dipinjam", sampul wishlist/dijual dipudarkan
+- [x] Hapus sekali klik (form & list) + notifikasi "… dihapus · Batalkan (5)" di kiri bawah, ditumpuk per buku (`UndoToasts.tsx`)
+- [x] Tes: 21 lulus (baru: edit seri & genre, nama seri bentrok/isian salah ditolak, hapus tercatat di `terhapus.jsonl`); DB asli tetap lolos migrasi & export/import. Tampilan dicek lewat pratinjau browser dengan data salinan DB
+
+**Schema v2 tahap 3: mesin backup lokal**
+- [x] Modul `backup.rs` (detail di "Schema Database" → Backup); crate baru `sha2`
+- [x] Backup otomatis harian saat dibuka (setelah koleksi dimuat), pengingat saat ditutup (`CloseBackupDialog.tsx`), backup manual lewat mesin yang sama (`manual_…`, 10 terakhir; sebelumnya `books_…`, 5 terakhir)
+- [x] Menu Data: status backup terakhir + peringatan, "Periksa semua backup"
+- [x] Tes: 31 lulus (baru 10: sidik jari, lewati kalau sama, sekali sehari, sisa .tmp, ringkasan tutup, retensi 400 hari, sebelum-… per jenis, manifest/backup rusak, status); salinan DB asli: backup otomatis 56 buku terverifikasi
+
+**Schema v2 tahap 4: unggah ke Cloudflare R2** (2026-12-24)
+- [x] R2 diaktifkan, bucket privat `tsundoku` (Standard, public access mati) dibuat di dashboard
+- [x] Modul `cloud.rs` + command `cloud_info/save/clear/test/sync/list_backups/download_backup`; crate baru `ureq`, `hmac`, `keyring`
+- [x] Dialog Cloudflare R2, status & item cloud di menu Data, unggah saat dibuka / backup manual / Backup & tutup, Pulihkan dari Cloudflare
+- [x] Tes: 35 lulus (baru: tanda tangan = botocore, XML daftar objek, validasi pengaturan, format waktu) + uji ujung-ke-ujung terhadap S3 tiruan (moto): unggah, retensi di R2, objek lain tidak disentuh, isi unduhan sama persis, antrean, daftar pulihkan, bucket salah
+- Belum diuji dengan R2 asli dan Credential Manager asli (butuh token dari user)
+
+**Schema v2 tahap 5: sampul lokal** (2026-12-24)
+- [x] Modul `covers.rs`, command `cache_cover` / `cache_missing_covers`, protokol `cover://`; crate baru `base64`
+- [x] Sampul ikut diunggah ke `covers/` di R2 (hanya yang belum ada); `SyncResult.covers`
+- [x] `Cover.tsx` memakai file lokal dulu; form: "Hapus sampul" juga untuk sampul lokal; menu Data: "Unduh semua sampul"
+- [x] Tes: 40 lulus (baru 5: nama/jenis/simpan sekali, data URL dipindah, hasil tidak ditulis kalau sumber berubah, ganti/hapus link melepas file, rapikan 90 hari) + uji unduh ke server HTTP tiruan + uji R2 tiruan dengan sampul; urutan sumber sampul dicek di pratinjau
+- Belum diuji dengan server gambar asli (Gramedia, Goodreads/Amazon, Imgur, Google) — sandbox tidak bisa menjangkaunya
+
+**Schema v2 tahap 6: tampilan** (2026-12-24)
+- [x] Menu Data dirapikan: kelompok buka-tutup (pilihan "E" dari pratinjau), keterangan jadi tooltip
+- [x] Filter genre / jenis / kepemilikan di toolbar + tombol × hapus filter; label pendek supaya toolbar tetap dua baris
+- [x] Statistik tanpa wishlist & dijual; "Kelola genre"; "Buku yang terhapus" → Tambahkan kembali
+- [x] Tes: 42 lulus (baru: ganti nama/gabung/hapus genre, tambahkan kembali dari terhapus.jsonl); tampilan dicek di pratinjau
+**Schema v2 tahap 7: uji akhir & rilis** (mulai 2026-12-24)
+- Temuan: folder harian `E:\dist\Personal Library` sudah memakai exe dari tahap 2 sejak 2026-12-23 16:38 (migrasi v2 berjalan di data asli). Dicek: `sebelum-migrasi-v1_2026-12-23_163844.db` = salinan 14 Des persis; `books.db` v2 berisi 56 buku dengan semua kolom sama dengan v1; integrity & foreign key bersih; satu buku percobaan "AAA" ditambah lalu dihapus (ada di `terhapus.jsonl`). Exe itu belum punya backup otomatis/Cloudflare/sampul lokal; v0.3.0 tidak bisa membuka DB v2 lagi.
+- [x] Backup otomatis/tutup dilewati untuk koleksi kosong (supaya uji "Pulihkan dari Cloudflare" di folder kosong tidak mengunggah backup 0 buku); tes baru, 43 lulus; tes DB asli (migrasi, export/import, backup) lolos pada `sebelum-migrasi-v1` dari folder harian
+- [x] Versi 0.3.0 → **0.4.0** di 5 file (6 tempat), `node scripts/check-version.mjs v0.4.0` lolos
+- [x] Build rilis 0.4.0 diuji 2026-12-24, dicek dengan skrip terhadap `sebelum-migrasi-v1` folder harian:
+  - Uji A (`E:\dist\uji-v040`, dari v1): migrasi ke v2, 56 buku dengan semua kolom sama persis, integrity ok; `sebelum-migrasi-v1` = v1 persis; backup `otomatis` (56 buku) dan `tutup` (56 buku + sampul) utuh dan tercatat di manifest; 56/56 sampul tersimpan (sebagian kini AVIF dari Gramedia), nama file cocok dengan isi DB
+  - Uji B (`E:\dist\uji-kosong`, folder kosong → Pulihkan dari Cloudflare): tidak ada backup otomatis untuk koleksi kosong; `sebelum-pulihkan` 0 buku; hasil pulihkan 56 buku (backup dari DB dev; satu-satunya beda `updated_at` satu buku yang memang diedit di dev); 56/56 sampul diambil dari R2 dan hash isinya cocok dengan namanya; pengaturan cloud ikut terpulihkan dari backup
+- [ ] Merge ke `main`, tag `v0.4.0`, Release; pasang di folder harian (isi ulang Account ID & bucket Cloudflare di sana)
+
+- Ditunda (bukan bagian v0.4.0): daftar backup bertanggal di dialog pulihkan lokal (sekarang pemilih file yang dibuka di folder backup), folder kedua lokal (D8 opsional), "Tambah ke wishlist" dari slot "+ Vol. N" di rak
 
 ---
 

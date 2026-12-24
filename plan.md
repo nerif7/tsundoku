@@ -1,10 +1,10 @@
 # Rencana backup & struktur data Tsundoku
 
-Terakhir diperbarui: 16 Desember 2026 · Sumber: [dokumen Claude Docs](https://claude.ai/artifact/EVnLTS7M3SntHuehLPa3Re) (diekspor ke file ini)
+Terakhir diperbarui: 17 Desember 2026 · Sumber: [dokumen Claude Docs](https://claude.ai/artifact/EVnLTS7M3SntHuehLPa3Re) (diekspor ke file ini)
 
 ## Ringkasan
 
-Rencananya adalah satu migrasi ke schema v2 (tabel seri, genre sebagai tag, kolom kepemilikan dan jenis buku, sampul lokal) dan mesin backup yang menyimpan salinan terverifikasi di lokal dan di Cloudflare R2. Cloudflare sekaligus menjadi sumber data untuk tampilan Android yang hanya untuk melihat. Semuanya dikerjakan setelah CI + Releases dan dirilis sebagai v0.4.0; tampilan Android dan AniList menyusul tanpa perubahan schema.
+Rencananya adalah satu migrasi ke schema v2 (tabel seri, genre sebagai tag, kolom kepemilikan dan jenis buku, sampul lokal) dan mesin backup yang menyimpan salinan terverifikasi di lokal dan di Cloudflare R2. Cloudflare sekaligus menjadi sumber data untuk tampilan Android yang hanya untuk melihat. Semuanya dikerjakan setelah CI + Releases dan dirilis sebagai v0.4.0; tampilan Android menyusul tanpa perubahan schema.
 
 Prinsip "sekali untuk jangka panjang" diterapkan dengan tiga cara: semua kolom yang mungkin dibutuhkan masuk dalam satu migrasi; data per seri punya tabel sendiri; dan backup mencakup database, sampul, serta salinan JSON yang tetap bisa dibaca walaupun aplikasinya tidak ada.
 
@@ -15,19 +15,19 @@ Ubah kolom Keputusan di setiap baris; penjelasan lengkapnya ada di bagian "Keput
 | # | Keputusan | Rekomendasi | Keputusan |
 | --- | --- | --- | --- |
 | D1 | Seri sebagai tabel sendiri | Ya, tabel `series` | Setuju |
-| D2 | Bentuk genre | Tabel tag, banyak genre per seri | Jelaskan Mekanismenya |
-| D3 | Kolom kepemilikan/wishlist sekarang | Ya, UI menyusul | Jelaskan Mekanismenya |
+| D2 | Bentuk genre | Tabel tag, banyak genre per seri | Setuju |
+| D3 | Kolom kepemilikan/wishlist sekarang | Ya, UI menyusul | Setuju |
 | D4 | Ilustrator & penerjemah | Dua kolom terpisah | Tidak Perlu |
-| D5 | Jenis buku (LN/manga/novel) | Kolom `kind` | Jelaskan Mekanismenya |
+| D5 | Jenis buku (LN/manga/novel) | Kolom `kind` | Setuju |
 | D6 | Hapus permanen atau Sampah | Sampah, kosong otomatis 30 hari | Ubah — Permanen saja, dengan opsi undo selama 5 detik, jaga jaga tidak sengaja |
-| D7 | Sampul lokal | File `covers\<hash>` | Jelaskan Mekanismenya |
+| D7 | Sampul lokal | File `covers\<hash>` | Setuju |
 | D8 | Folder kedua | Folder cloud (OneDrive/Google Drive), pilih yang mana | Ubah — Kalau di cloudflare bagaimana, saya mau nnti ada versi android hanya untuk melihat, sebagai pengingat kalau belanja ke toko buku<br>fungsi edit tetap di versi windows |
-| D9 | Database langsung di cloud | Tidak | Jelaskan Mekanismenya |
+| D9 | Database langsung di cloud | Tidak | Setuju |
 | D10 | Pemicu backup | Saat dibuka + saat ditutup | Ubah — Pengingat backup setiap mau ditutup<br>dan ada backup otomatis sebagai jaga jaga |
 | D11 | Retensi | 7 harian, 8 mingguan, 24 bulanan, 10 manual | Setuju |
 | D12 | Format backup | `.db` + sampul + JSON terbaru | Setuju |
 | D13 | Tempat pengaturan | Tabel `settings` | Setuju |
-| D14 | Integrasi API | Kolom sekarang, tombol AniList nanti | Jelaskan Mekanismenya |
+| D14 | Integrasi API | Kolom sekarang, tombol AniList nanti | Tidak Perlu |
 
 ## Kondisi sekarang
 
@@ -78,12 +78,11 @@ Usulannya adalah satu migrasi besar ke schema v2 yang memasukkan semua kolom dan
 | --- | --- | --- | --- |
 | id | INTEGER PK |  | Seri bisa diganti nama tanpa menyentuh semua volume |
 | name | TEXT UNIQUE NOCASE | "Sword Art Online" | Pengganti kolom teks `books.series` |
-| original\_title | TEXT | "ソードアート・オンライン" / romaji | Pencarian dan pencocokan ke AniList |
+| original\_title | TEXT | "ソードアート・オンライン" / romaji | Pencarian dengan judul asli |
 | kind | TEXT | light\_novel, manga, novel, lainnya | Filter dan statistik per jenis |
 | status | TEXT | ongoing, tamat, hiatus, tidak\_tahu | Tahu apakah masih ada volume yang akan terbit |
 | latest\_volume | REAL | 12 | Volume terakhir yang terbit di Indonesia (diisi manual), untuk tanda "Vol. 12 sudah terbit" |
 | follow | INTEGER 0/1 | 1 | Seri yang masih kamu ikuti; 0 = berhenti beli, celah tidak ditandai |
-| anilist\_id, mangaupdates\_id | INTEGER |  | Penghubung ke sumber data luar, tanpa migrasi lagi nanti |
 | description | TEXT |  | Sinopsis seri (lebih berguna daripada per volume) |
 | notes | TEXT |  | Catatan bebas |
 | created\_at, updated\_at | TEXT |  | Sama seperti buku |
@@ -114,7 +113,7 @@ Satu buku bisa punya banyak genre, nama genre tidak tertulis berbeda-beda ("Rom-
 
 ### Aturan data yang diperketat
 
-- **ISBN**: disimpan sebagai 13 digit tanpa tanda hubung; checksum diperiksa saat menyimpan. Kode yang bukan ISBN (3 kode Gramedia) dipindah ke `notes` sebagai "Kode Gramedia: …", dan kolom ISBN dikosongkan sampai ISBN asli ditemukan.
+- **ISBN**: disimpan tanpa tanda hubung dan spasi. Checksum diperiksa hanya untuk kode 10 atau 13 digit yang dimasukkan lewat form, supaya salah ketik ketahuan. Kode yang bukan ISBN (3 kode Gramedia) tetap di kolom ISBN (keputusan 17 Desember 2026).
 - **Volume** tetap REAL (mendukung 4.5); unik per seri kecuali buku lain sengaja dibedakan edisinya.
 - **Kunci asing aktif** (`PRAGMA foreign_keys = ON`): buku tidak bisa menunjuk ke seri yang tidak ada.
 
@@ -123,6 +122,8 @@ Satu buku bisa punya banyak genre, nama genre tidak tertulis berbeda-beda ("Rom-
 Tanggal beli dan harga, tanggal mulai/selesai baca, serta sort tahun dibuang sesuai keputusan 16 Desember 2026. Kondisi fisik buku, rak/lokasi fisik, dan multi-pengguna juga tidak dimasukkan karena tidak ada kebutuhan yang jelas.
 
 ## Sumber data & API
+
+**Keputusan (16 Desember 2026): integrasi API tidak dipakai.** Aplikasi tetap sepenuhnya offline untuk data buku; genre, judul asli, dan status seri diisi manual. Bagian ini disimpan sebagai referensi kalau suatu saat dibutuhkan.
 
 Tidak ada sumber yang bisa melengkapi data edisi Indonesia secara otomatis dan andal. Sumber terbaik untuk data per buku tetap kamu sendiri (buku fisik dan halaman toko), sedangkan AniList cocok untuk data per seri (genre, judul asli, status terbit di Jepang).
 
@@ -266,7 +267,7 @@ Migrasi berjalan sekali saat versi baru pertama kali dibuka, di dalam satu trans
 2. Isi `series` dari nilai unik `books.series` (12 seri), dengan penulisan huruf yang sudah dirapikan di v1. `kind` diisi `light_novel` sebagai tebakan awal; bisa diubah per seri.
 3. Bangun ulang tabel `books` dengan kolom baru (`series_id`, `kind`, `language`, `ownership`, `loaned_to`, `cover_file`). SQLite tidak bisa mengubah struktur kolom dengan aman di tempat, jadi caranya: buat `books_new`, salin semua baris, hapus `books` lama, ganti nama. ID buku dipertahankan.
 4. Isi `series_id` dari nama seri; `ownership = owned`, `language = id`.
-5. Rapikan ISBN: hapus tanda hubung dan spasi. Tiga kode 9 digit dipindah ke `notes` ("Kode Gramedia: 512402026") dan ISBN-nya dikosongkan.
+5. Rapikan ISBN: hapus tanda hubung dan spasi. Tiga kode 9 digit tetap di kolom ISBN.
 6. Buat ulang indeks dan aktifkan `PRAGMA foreign_keys`.
 7. `PRAGMA user_version = 2`, lalu commit.
 
@@ -299,10 +300,10 @@ Ada 14 keputusan. Masing-masing berisi pilihan, kelebihan, kekurangan, dan rekom
 
 | Pilihan | Kelebihan | Kekurangan |
 | --- | --- | --- |
-| **Tabel `series`** | Data seri (genre, judul asli, status, ID AniList) disimpan sekali; ganti nama seri cukup di satu tempat; dasar untuk fitur "volume baru terbit" | Migrasi lebih besar; form perlu dialog "Edit seri"; format export naik ke v2 |
+| **Tabel `series`** | Data seri (genre, judul asli, status) disimpan sekali; ganti nama seri cukup di satu tempat; dasar untuk fitur "volume baru terbit" | Migrasi lebih besar; form perlu dialog "Edit seri"; format export naik ke v2 |
 | Tetap teks | Tidak ada perubahan | Genre per seri harus disalin ke semua volume; data seri tidak punya tempat |
 
-**Rekomendasi: tabel `series`.** Hampir semua rencana yang tersisa (genre per seri, volume terlewat, wishlist per seri, AniList) bergantung pada tempat menyimpan data per seri.
+**Rekomendasi: tabel `series`.** Hampir semua rencana yang tersisa (genre per seri, volume terlewat, wishlist per seri) bergantung pada tempat menyimpan data per seri.
 
 ### D2. Bentuk genre
 
@@ -528,9 +529,9 @@ Aliran datanya satu arah: Windows → cloud → Android. Karena Android hanya me
 | Langsung bersama v2 | Genre bisa langsung terisi | Pekerjaan jauh lebih besar; menunda perlindungan data |
 | Tidak sama sekali | Aplikasi tetap 100% offline | Genre 12 seri diisi manual (sekali, ±15 menit) |
 
-**Rekomendasi: kolom sekarang, tombol nanti.** Dengan hanya 12 seri, mengisi genre secara manual pun masih masuk akal.
+**Keputusan: tidak perlu.** Tidak ada integrasi API dan tidak ada kolom ID eksternal (`anilist_id`, `mangaupdates_id`). Genre 12 seri diisi manual sekali. Kalau suatu saat dibutuhkan, kolom ID bisa ditambahkan lewat migrasi kecil tanpa mengubah tabel lain.
 
-**Cara kerjanya (tahap setelah v0.4.0)**
+**Cara kerjanya kalau suatu saat dipakai (referensi, tidak dikerjakan)**
 
 1. Di dialog Edit Seri ada tombol **"Cari di AniList"**. Tombol ini nonaktif kalau tidak ada internet.
 2. Sisi Rust mengirim satu query GraphQL ke AniList berisi nama seri, dengan filter tipe MANGA format NOVEL atau MANGA.
@@ -559,7 +560,6 @@ Risiko terbesar ada di migrasi v2, karena hanya migrasi yang mengubah data yang 
 | Retensi menghapus backup yang dibutuhkan | Sedang | Rendah | Bulanan disimpan 24 bulan; "sebelum-…" terpisah; manual hanya dihapus kalau melebihi 10 |
 | Link sampul mati sebelum sempat diunduh | Sedang | Sedang | "Unduh semua sampul" dijalankan segera setelah rilis v2 |
 | Versi lama aplikasi membuka DB v2 | Rendah | Rendah | Sudah ditolak dengan pesan jelas; ganti exe lama sekaligus |
-| API AniList berubah atau mati (tahap integrasi) | Rendah | Sedang | API hanya pengisi usulan; aplikasi tidak bergantung padanya |
 
 ### Yang tetap di luar jangkauan rencana ini
 
@@ -595,9 +595,9 @@ Pekerjaan dibagi menjadi enam tahap setelah CI + Releases selesai. Setiap tahap 
    - Bandingkan 56 buku sebelum dan sesudah; coba pulihkan dari backup v1 dan dari R2.
    - Setelah aman: tutup aplikasi lama, timpa exe, buka, isi pengaturan Cloudflare, jalankan "Unduh semua sampul".
 
-Setelah v0.4.0, tanpa perubahan schema: **tampilan Android** (halaman web di Cloudflare Pages + Access, membaca `tsundoku-terbaru.json` dan sampul dari R2), lalu **integrasi AniList**.
+Setelah v0.4.0, tanpa perubahan schema: **tampilan Android** (halaman web di Cloudflare Pages + Access, membaca `tsundoku-terbaru.json` dan sampul dari R2).
 
-Integrasi AniList (tombol "Cari di AniList") adalah tahap terpisah sesudah v0.4.0, tanpa perubahan schema.
+Integrasi API (AniList, Google Books) tidak dikerjakan, sesuai keputusan 16 Desember 2026.
 
 ### Selesai kalau
 

@@ -1,6 +1,6 @@
 [package]
 name = "tsundoku"
-version = "0.3.0"
+version = "0.4.0"
 description = "Tsundoku — koleksi buku pribadi (light novel & manga)"
 authors = ["nerif7"]
 edition = "2021"
@@ -25,4 +25,9 @@ serde_json = "1"
 rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 regex = "1"
 tauri-plugin-dialog = "2"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+ureq = "2"
+keyring = { version = "3", features = ["windows-native"] }
 

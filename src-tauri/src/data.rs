@@ -3,9 +3,10 @@
 //! Semua fungsi di sini hanya butuh `rusqlite::Connection`, tanpa Tauri,
 //! supaya bisa diuji langsung. Dialog file & command Tauri ada di `commands.rs`.
 
-use crate::commands::{normalize_series, row_to_book, validate, SELECT_COLUMNS};
+use crate::commands::{ensure_series, prune_unused, row_to_book, save_book, validate, SELECT_COLUMNS};
+use crate::isbn;
 use crate::db::{migrate, open_db, SCHEMA_VERSION};
-use crate::models::Book;
+use crate::models::{Book, SeriesInfo, KINDS, SERIES_STATUSES};
 use rusqlite::{params, Connection, DatabaseName, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -15,11 +16,8 @@ use std::path::{Path, PathBuf};
 
 /// Folder backup, dibuat di sebelah `books.db`.
 pub const BACKUP_DIR: &str = "backup";
-/// Backup manual (`books_*.db`) yang disimpan; yang lebih lama dihapus otomatis.
-/// Backup otomatis (sebelum migrasi / import) tidak ikut dihapus.
-pub const KEEP_MANUAL_BACKUPS: usize = 5;
 /// Versi format file export JSON. Naikkan kalau struktur file berubah.
-pub const EXPORT_FORMAT_VERSION: u32 = 1;
+pub const EXPORT_FORMAT_VERSION: u32 = 2;
 
 // ---------------------------------------------------------------- waktu
 
@@ -56,31 +54,91 @@ pub fn backup_with_prefix(conn: &Connection, db_path: &Path, prefix: &str) -> Re
     Ok(dest)
 }
 
-/// Backup manual dari tombol "Backup sekarang", lalu hapus backup manual lama.
-pub fn backup_manual(conn: &Connection, db_path: &Path) -> Result<PathBuf, String> {
-    let dest = backup_with_prefix(conn, db_path, "books")?;
-    prune_manual_backups(&backup_dir(db_path), KEEP_MANUAL_BACKUPS);
-    Ok(dest)
+/// Catatan buku yang dihapus, satu baris JSON per buku, di folder backup.
+pub const DELETED_LOG: &str = "terhapus.jsonl";
+
+/// Tambahkan satu baris `{"deleted_at": ..., "book": {...}}` ke `backup/terhapus.jsonl`
+/// sebelum buku dihapus, supaya buku yang terhapus bisa ditambahkan kembali tanpa
+/// memulihkan seluruh backup. File ini tidak pernah dipangkas otomatis.
+pub fn log_deleted(conn: &Connection, db_path: &Path, book: &Book) -> Result<(), String> {
+    use std::io::Write;
+    let dir = backup_dir(db_path);
+    fs::create_dir_all(&dir).map_err(|e| format!("Gagal membuat folder backup: {e}"))?;
+    let line = serde_json::json!({
+        "deleted_at": local_time(conn, "%Y-%m-%d %H:%M:%S")?,
+        "book": book,
+    });
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(DELETED_LOG))
+        .map_err(|e| format!("Gagal membuka {DELETED_LOG}: {e}"))?;
+    writeln!(file, "{line}").map_err(|e| format!("Gagal menulis {DELETED_LOG}: {e}"))
 }
 
-fn prune_manual_backups(dir: &Path, keep: usize) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut names: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .map(|n| n.starts_with("books_") && n.ends_with(".db"))
-                .unwrap_or(false)
+/// Satu buku di `terhapus.jsonl`.
+#[derive(Debug, Serialize)]
+pub struct DeletedEntry {
+    /// Nomor baris (mulai 0), untuk `restore_deleted`.
+    pub index: usize,
+    pub deleted_at: String,
+    pub book: Book,
+    /// Sudah ada buku dengan judul, seri, dan volume yang sama di koleksi.
+    pub exists: bool,
+}
+
+fn deleted_lines(db_path: &Path) -> Vec<String> {
+    fs::read_to_string(backup_dir(db_path).join(DELETED_LOG))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+/// Isi `terhapus.jsonl`, terbaru dulu. Baris yang tidak terbaca dilewati.
+pub fn deleted_books(conn: &Connection, db_path: &Path) -> Result<Vec<DeletedEntry>, String> {
+    let key = |b: &Book| {
+        (
+            b.title.trim().to_lowercase(),
+            b.series.as_deref().unwrap_or("").trim().to_lowercase(),
+            b.volume.map(|v| v.to_bits()),
+        )
+    };
+    let current: std::collections::HashSet<_> = all_books(conn)?.iter().map(key).collect();
+    let mut out: Vec<DeletedEntry> = deleted_lines(db_path)
+        .iter()
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let v: serde_json::Value = serde_json::from_str(line).ok()?;
+            let book: Book = serde_json::from_value(v.get("book")?.clone()).ok()?;
+            Some(DeletedEntry {
+                index,
+                deleted_at: v.get("deleted_at").and_then(|d| d.as_str()).unwrap_or("").to_string(),
+                exists: current.contains(&key(&book)),
+                book,
+            })
         })
         .collect();
-    // Nama berisi tanggal (YYYY-MM-DD_HHMMSS), jadi urutan nama = urutan waktu.
-    names.sort();
-    if names.len() > keep {
-        for old in &names[..names.len() - keep] {
-            let _ = fs::remove_file(old);
-        }
-    }
+    out.reverse();
+    Ok(out)
+}
+
+/// Simpan lagi buku dari baris ke-`index` sebagai buku baru (ID baru, `created_at` asli).
+/// `terhapus.jsonl` tidak diubah.
+pub fn restore_deleted(conn: &Connection, db_path: &Path, index: usize) -> Result<i64, String> {
+    let line = deleted_lines(db_path).into_iter().nth(index).ok_or("Catatan buku terhapus tidak ditemukan.")?;
+    let v: serde_json::Value = serde_json::from_str(&line).map_err(|_| "Catatan buku terhapus rusak.")?;
+    let mut book: Book =
+        serde_json::from_value(v.get("book").cloned().unwrap_or_default()).map_err(|_| "Catatan buku terhapus rusak.")?;
+    book.id = None;
+    crate::isbn::tidy(&mut book);
+    crate::commands::save_book(conn, &book, None)
+}
+
+/// Backup manual dari tombol "Backup sekarang" (selalu dibuat, lewat mesin backup:
+/// terverifikasi, tercatat di manifest, 10 backup manual terakhir disimpan).
+pub fn backup_manual(conn: &Connection, db_path: &Path) -> Result<PathBuf, String> {
+    let entry = crate::backup::create(conn, db_path, crate::backup::Kind::Manual, true)?
+        .ok_or("Backup manual tidak dibuat.")?;
+    Ok(backup_dir(db_path).join(entry.file))
 }
 
 // ---------------------------------------------------------------- export
@@ -93,11 +151,14 @@ pub struct ExportFile {
     pub exported_at: String,
     pub book_count: usize,
     pub books: Vec<Book>,
+    /// Data per seri (format 2). File format 1 tidak punya ini.
+    #[serde(default)]
+    pub series: Vec<SeriesInfo>,
 }
 
 pub fn all_books(conn: &Connection) -> Result<Vec<Book>, String> {
     let mut stmt = conn
-        .prepare(&format!("{SELECT_COLUMNS} ORDER BY id"))
+        .prepare(&format!("{SELECT_COLUMNS} ORDER BY b.id"))
         .map_err(|e| e.to_string())?;
     let books = stmt
         .query_map([], row_to_book)
@@ -107,8 +168,60 @@ pub fn all_books(conn: &Connection) -> Result<Vec<Book>, String> {
     Ok(books)
 }
 
+/// Semua seri beserta genre-nya, urut nama.
+pub fn all_series(conn: &Connection) -> Result<Vec<SeriesInfo>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let mut stmt = conn
+        .prepare(
+            "SELECT s.id, s.name, s.original_title, s.kind, s.status, s.latest_volume, s.follow,
+                    s.description, s.notes
+             FROM series s ORDER BY s.name COLLATE NOCASE",
+        )
+        .map_err(e)?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                SeriesInfo {
+                    id: Some(r.get(0)?),
+                    name: r.get(1)?,
+                    original_title: r.get(2)?,
+                    kind: r.get(3)?,
+                    status: r.get(4)?,
+                    latest_volume: r.get(5)?,
+                    follow: Some(r.get::<_, i64>(6)? == 1),
+                    description: r.get(7)?,
+                    notes: r.get(8)?,
+                    tags: vec![],
+                },
+            ))
+        })
+        .map_err(e)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(e)?;
+    let mut tag_stmt = conn
+        .prepare(
+            "SELECT t.name FROM tags t JOIN series_tags st ON st.tag_id = t.id
+             WHERE st.series_id = ?1 ORDER BY t.name COLLATE NOCASE",
+        )
+        .map_err(e)?;
+    let mut out = Vec::with_capacity(rows.len());
+    for (id, mut info) in rows {
+        info.tags = tag_stmt
+            .query_map([id], |r| r.get(0))
+            .map_err(e)?
+            .collect::<Result<Vec<String>, _>>()
+            .map_err(e)?;
+        out.push(info);
+    }
+    Ok(out)
+}
+
 pub fn export_json(conn: &Connection) -> Result<String, String> {
     let books = all_books(conn)?;
+    let mut series = all_series(conn)?;
+    // ID database tidak ikut file: import mencocokkan seri lewat nama.
+    series.iter_mut().for_each(|s| s.id = None);
     let file = ExportFile {
         app: "book_manager".into(),
         format_version: EXPORT_FORMAT_VERSION,
@@ -116,6 +229,7 @@ pub fn export_json(conn: &Connection) -> Result<String, String> {
         exported_at: local_time(conn, "%Y-%m-%d %H:%M:%S")?,
         book_count: books.len(),
         books,
+        series,
     };
     serde_json::to_string_pretty(&file).map_err(|e| e.to_string())
 }
@@ -141,6 +255,28 @@ fn status_label(s: &str) -> &str {
     }
 }
 
+fn kind_label(k: Option<&str>) -> &str {
+    match k {
+        Some("light_novel") => "Light novel",
+        Some("manga") => "Manga",
+        Some("novel") => "Novel",
+        Some("lainnya") => "Lainnya",
+        Some(other) => other,
+        None => "",
+    }
+}
+
+fn ownership_label(o: Option<&str>) -> &str {
+    match o {
+        Some("owned") => "Dimiliki",
+        Some("wishlist") => "Wishlist",
+        Some("loaned") => "Dipinjamkan",
+        Some("sold") => "Dilepas",
+        Some(other) => other,
+        None => "",
+    }
+}
+
 /// CSV untuk dibuka di Excel / Google Sheets (bukan untuk import balik — pakai JSON).
 /// Diawali BOM UTF-8 supaya huruf non-ASCII tampil benar di Excel.
 pub fn export_csv(conn: &Connection) -> Result<String, String> {
@@ -148,6 +284,7 @@ pub fn export_csv(conn: &Connection) -> Result<String, String> {
     let header = [
         "Judul", "Seri", "Volume", "Penulis", "Penerbit", "Tahun", "Halaman", "Genre", "ISBN",
         "Status", "Rating", "Catatan", "Deskripsi", "Cover", "Ditambahkan", "Diubah",
+        "Jenis", "Bahasa", "Kepemilikan", "Dipinjam oleh",
     ];
     let mut out = String::from("\u{FEFF}");
     out.push_str(&header.join(","));
@@ -178,6 +315,10 @@ pub fn export_csv(conn: &Connection) -> Result<String, String> {
             cover,
             opt(&b.created_at),
             opt(&b.updated_at),
+            kind_label(b.kind.as_deref()).to_string(),
+            opt(&b.language),
+            ownership_label(b.ownership.as_deref()).to_string(),
+            opt(&b.loaned_to),
         ];
         out.push_str(&row.iter().map(|f| csv_field(f)).collect::<Vec<_>>().join(","));
         out.push_str("\r\n");
@@ -220,8 +361,17 @@ enum Plan {
 
 /// Baca file import: export JSON (`ExportFile` atau array buku polos) atau file backup `.db`.
 pub fn read_import_file(path: &Path) -> Result<(Vec<Book>, Option<String>), String> {
+    let (mut books, exported_at, _) = read_import_file_full(path)?;
+    for b in &mut books {
+        isbn::tidy(b);
+    }
+    Ok((books, exported_at))
+}
+
+/// Seperti `read_import_file`, ditambah data seri (kalau file menyimpannya).
+fn read_import_file_full(path: &Path) -> Result<(Vec<Book>, Option<String>, Vec<SeriesInfo>), String> {
     if is_sqlite_file(path) {
-        return read_books_from_db(path).map(|b| (b, None));
+        return read_db_file(path).map(|(b, s)| (b, None, s));
     }
     let text = fs::read_to_string(path).map_err(|e| format!("Gagal membaca file: {e}"))?;
     let text = text.trim_start_matches('\u{FEFF}');
@@ -232,10 +382,10 @@ pub fn read_import_file(path: &Path) -> Result<(Vec<Book>, Option<String>), Stri
                 file.format_version
             ));
         }
-        return Ok((file.books, Some(file.exported_at)));
+        return Ok((file.books, Some(file.exported_at), file.series));
     }
     serde_json::from_str::<Vec<Book>>(text)
-        .map(|books| (books, None))
+        .map(|books| (books, None, vec![]))
         .map_err(|e| format!("File bukan export Tsundoku yang valid: {e}"))
 }
 
@@ -247,6 +397,19 @@ fn title_key(t: &str) -> String {
     t.trim().to_lowercase()
 }
 
+/// Genre sebagai himpunan (urutan dan huruf besar/kecil tidak penting).
+fn genre_key(g: &Option<String>) -> Vec<String> {
+    let mut v: Vec<String> = g
+        .as_deref()
+        .unwrap_or("")
+        .split([',', ';'])
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    v.sort();
+    v
+}
+
 /// Isi yang dibandingkan saat import (tanpa id & timestamp).
 fn same_content(a: &Book, b: &Book) -> bool {
     clean(&a.isbn) == clean(&b.isbn)
@@ -255,7 +418,7 @@ fn same_content(a: &Book, b: &Book) -> bool {
         && clean(&a.publisher) == clean(&b.publisher)
         && a.year == b.year
         && a.pages == b.pages
-        && clean(&a.genre) == clean(&b.genre)
+        && (b.genre.is_none() || genre_key(&a.genre) == genre_key(&b.genre))
         && clean(&a.cover_url) == clean(&b.cover_url)
         && clean(&a.description) == clean(&b.description)
         && a.status == b.status
@@ -263,6 +426,11 @@ fn same_content(a: &Book, b: &Book) -> bool {
         && clean(&a.notes) == clean(&b.notes)
         && clean(&a.series).map(|s| s.to_lowercase()) == clean(&b.series).map(|s| s.to_lowercase())
         && a.volume.map(|v| (v * 1000.0).round() as i64) == b.volume.map(|v| (v * 1000.0).round() as i64)
+        // Field schema v2 hanya dibandingkan kalau file menyimpannya (file format 1 tidak).
+        && (b.kind.is_none() || clean(&a.kind) == clean(&b.kind))
+        && (b.language.is_none() || clean(&a.language) == clean(&b.language))
+        && (b.ownership.is_none()
+            || (clean(&a.ownership) == clean(&b.ownership) && clean(&a.loaned_to) == clean(&b.loaned_to)))
 }
 
 /// Tentukan nasib setiap buku di file: baru / sama / berubah / tidak valid.
@@ -329,51 +497,78 @@ pub fn preview_import(conn: &Connection, path: &Path) -> Result<ImportPreview, S
 /// Jalankan import dalam satu transaksi. Backup otomatis dibuat dulu.
 /// `update_changed = false` → hanya menambah buku baru.
 pub fn apply_import(conn: &mut Connection, db_path: &Path, path: &Path, update_changed: bool) -> Result<ImportResult, String> {
-    let (books, _) = read_import_file(path)?;
+    let (mut books, _, series) = read_import_file_full(path)?;
+    for b in &mut books {
+        isbn::tidy(b);
+    }
     let plans = plan_import(conn, &books)?;
     let backup = backup_with_prefix(conn, db_path, "sebelum-import")?;
 
     let tx = conn.transaction().map_err(|e| e.to_string())?;
+    import_series(&tx, &series)?;
     let (mut added, mut updated, mut skipped) = (0, 0, 0);
     for (mut b, plan) in books.into_iter().zip(plans) {
         match plan {
             Plan::New => {
-                b.isbn = clean(&b.isbn);
-                normalize_series(&tx, &mut b)?;
-                tx.execute(
-                    "INSERT INTO books (isbn, title, author, publisher, year, pages, genre, cover_url, description,
-                        status, rating, notes, series, volume, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
-                        COALESCE(?15, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)",
-                    params![
-                        b.isbn, b.title.trim(), b.author, b.publisher, b.year, b.pages, b.genre, b.cover_url,
-                        b.description, b.status, b.rating, b.notes, b.series, b.volume, b.created_at
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
+                b.id = None;
+                save_book(&tx, &b, None)?;
                 added += 1;
             }
             Plan::Changed(id) if update_changed => {
-                b.id = Some(id);
-                b.isbn = clean(&b.isbn);
-                normalize_series(&tx, &mut b)?;
-                tx.execute(
-                    "UPDATE books SET isbn=?1, title=?2, author=?3, publisher=?4, year=?5, pages=?6, genre=?7,
-                        cover_url=?8, description=?9, status=?10, rating=?11, notes=?12, series=?13, volume=?14,
-                        updated_at=CURRENT_TIMESTAMP WHERE id=?15",
-                    params![
-                        b.isbn, b.title.trim(), b.author, b.publisher, b.year, b.pages, b.genre, b.cover_url,
-                        b.description, b.status, b.rating, b.notes, b.series, b.volume, id
-                    ],
-                )
-                .map_err(|e| e.to_string())?;
+                b.created_at = None;
+                save_book(&tx, &b, Some(id))?;
                 updated += 1;
             }
             _ => skipped += 1,
         }
     }
+    prune_unused(&tx)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(ImportResult { added, updated, skipped, backup_path: backup.to_string_lossy().to_string() })
+}
+
+/// Data seri dari file: seri yang belum ada dibuat lengkap dengan datanya; seri yang sudah ada
+/// hanya diisi bagian yang masih kosong (data di aplikasi tidak ditimpa).
+fn import_series(conn: &Connection, series: &[SeriesInfo]) -> Result<(), String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    for s in series {
+        let existed: bool = conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM series WHERE name = ?1)", [s.name.trim()], |r| r.get(0))
+            .map_err(e)?;
+        let Some(id) = ensure_series(conn, &Some(s.name.clone()))? else { continue };
+        let kind = s.kind.as_deref().filter(|k| KINDS.contains(k));
+        let status = s.status.as_deref().filter(|k| SERIES_STATUSES.contains(k));
+        let follow = s.follow.map(i64::from);
+        if existed {
+            // Hanya isi yang masih kosong / belum ditentukan.
+            conn.execute(
+                "UPDATE series SET
+                    original_title = COALESCE(original_title, ?1),
+                    status = CASE WHEN status = 'tidak_tahu' THEN COALESCE(?2, status) ELSE status END,
+                    latest_volume = COALESCE(latest_volume, ?3),
+                    description = COALESCE(description, ?4),
+                    notes = COALESCE(notes, ?5)
+                 WHERE id = ?6",
+                params![s.original_title, status, s.latest_volume, s.description, s.notes, id],
+            )
+            .map_err(e)?;
+        } else {
+            conn.execute(
+                "UPDATE series SET original_title = ?1, kind = COALESCE(?2, kind), status = COALESCE(?3, status),
+                    latest_volume = ?4, follow = COALESCE(?5, follow), description = ?6, notes = ?7
+                 WHERE id = ?8",
+                params![s.original_title, kind, status, s.latest_volume, follow, s.description, s.notes, id],
+            )
+            .map_err(e)?;
+        }
+        let has_tags: bool = conn
+            .query_row("SELECT EXISTS(SELECT 1 FROM series_tags WHERE series_id = ?1)", [id], |r| r.get(0))
+            .map_err(e)?;
+        if !has_tags && !s.tags.is_empty() {
+            crate::commands::set_genre(conn, 0, Some(id), &Some(s.tags.join(", ")))?;
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- file backup .db (pulihkan & import)
@@ -434,7 +629,7 @@ pub fn inspect_backup(path: &Path) -> Result<(i64, usize), String> {
 
 /// Baca semua buku dari file `.db` tanpa mengubahnya: salin ke file sementara,
 /// migrasikan salinan itu ke schema terbaru, lalu baca.
-fn read_books_from_db(path: &Path) -> Result<Vec<Book>, String> {
+fn read_db_file(path: &Path) -> Result<(Vec<Book>, Vec<SeriesInfo>), String> {
     inspect_backup(path)?;
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -444,7 +639,7 @@ fn read_books_from_db(path: &Path) -> Result<Vec<Book>, String> {
     fs::copy(path, &tmp).map_err(|e| format!("Gagal membaca file backup: {e}"))?;
     let result = open_db(&tmp, false)
         .map_err(|e| format!("Gagal membaca file backup: {e}"))
-        .and_then(|conn| all_books(&conn));
+        .and_then(|conn| Ok((all_books(&conn)?, all_series(&conn)?)));
     let _ = fs::remove_file(&tmp);
     result
 }
@@ -473,7 +668,7 @@ pub fn restore_backup(conn: &mut Connection, db_path: &Path, src: &Path) -> Resu
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::db::init_db;
 
@@ -484,6 +679,33 @@ mod tests {
         d
     }
 
+    pub(crate) fn test_book(title: &str, isbn: Option<&str>, status: &str, series: Option<&str>, volume: Option<f64>) -> Book {
+        Book {
+            id: None,
+            isbn: isbn.map(str::to_string),
+            title: title.into(),
+            author: None,
+            publisher: None,
+            year: None,
+            pages: None,
+            genre: None,
+            cover_url: None,
+            description: None,
+            status: status.into(),
+            rating: None,
+            notes: Some("catatan, dengan \"kutip\"".into()),
+            series: series.map(str::to_string),
+            volume,
+            created_at: None,
+            updated_at: None,
+            kind: None,
+            language: None,
+            ownership: None,
+            loaned_to: None,
+            cover_file: None,
+        }
+    }
+
     fn seed(conn: &Connection) {
         let rows = [
             ("Hyouka 1 : Hyouka", Some("9786235467269"), "finished", Some("Hyouka"), Some(1.0)),
@@ -492,27 +714,33 @@ mod tests {
             ("Wee!!!", None, "reading", None, None),
         ];
         for (t, isbn, st, s, v) in rows {
-            conn.execute(
-                "INSERT INTO books (title, isbn, status, series, volume, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![t, isbn, st, s, v, "catatan, dengan \"kutip\""],
-            )
-            .unwrap();
+            save_book(conn, &test_book(t, isbn, st, s, v), None).unwrap();
         }
     }
 
     #[test]
-    fn backup_manual_menyimpan_5_terakhir() {
+    fn backup_manual_menyimpan_10_terakhir() {
         let dir = temp_dir("backup");
         let db = dir.join("books.db");
         let conn = init_db(&db).unwrap();
         seed(&conn);
-        for _ in 0..7 {
+        for _ in 0..12 {
             backup_manual(&conn, &db).unwrap();
         }
-        let files: Vec<_> = fs::read_dir(backup_dir(&db)).unwrap().collect();
-        assert_eq!(files.len(), KEEP_MANUAL_BACKUPS);
+        let files: Vec<_> = fs::read_dir(backup_dir(&db))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("manual_"))
+            .collect();
+        assert_eq!(files.len(), crate::backup::KEEP_MANUAL);
+        assert_eq!(crate::backup::load_manifest(&db).entries.len(), crate::backup::KEEP_MANUAL);
         // file backup adalah database yang valid dengan isi yang sama
-        let latest = fs::read_dir(backup_dir(&db)).unwrap().map(|e| e.unwrap().path()).max().unwrap();
+        let latest = fs::read_dir(backup_dir(&db))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "db"))
+            .max()
+            .unwrap();
         let b = Connection::open(latest).unwrap();
         assert_eq!(b.query_row("SELECT COUNT(*) FROM books", [], |r| r.get::<_, i64>(0)).unwrap(), 4);
     }

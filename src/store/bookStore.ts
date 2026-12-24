@@ -1,9 +1,30 @@
 import { invoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import type { Book, ReadStatus, SortKey, SortDirection } from "../types";
+import { splitGenre, type Book, type BookKind, type ReadStatus, type SeriesInfo, type SortKey, type SortDirection } from "../types";
+
+/** Filter kepemilikan. "active" (bawaan) = semua kecuali yang sudah dijual/dilepas. */
+export type OwnershipFilter = "active" | "owned" | "wishlist" | "loaned" | "sold" | "all";
+
+/** Lama tombol Batalkan tampil setelah buku dihapus. */
+export const UNDO_MS = 5000;
+
+/** Buku yang baru dihapus dari tampilan; database baru diubah setelah UNDO_MS. */
+export interface PendingDelete {
+  book: Book;
+  /** Date.now() saat dihapus, untuk hitungan mundur di notifikasi. */
+  at: number;
+}
+
+// Timer penghapusan per id buku (di luar state karena tidak perlu ditampilkan).
+const deleteTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
 interface BookStore {
   books: Book[];
+  /** Data per seri (nama, jenis, genre, ...). */
+  series: SeriesInfo[];
+  /** Semua nama genre, untuk saran saat mengetik. */
+  tags: string[];
+  pendingDeletes: PendingDelete[];
   search: string;
   filterStatus: ReadStatus | "all";
   loading: boolean;
@@ -14,16 +35,66 @@ interface BookStore {
   clearError: () => void;
   addBook: (book: Omit<Book, "id">) => Promise<void>;
   updateBook: (book: Book) => Promise<void>;
-  /** true kalau berhasil; kalau gagal, pesan error masuk ke `error` (banner). */
-  deleteBook: (id: number) => Promise<boolean>;
+  /** Muat ulang daftar buku tanpa tampilan "Memuat…". */
+  reloadBooks: () => Promise<void>;
+  /** Muat ulang buku, seri, dan genre tanpa tampilan "Memuat…" (mis. setelah Kelola genre). */
+  reloadAll: () => Promise<void>;
+  filterKind: BookKind | "all";
+  filterGenre: string | null;
+  filterOwnership: OwnershipFilter;
+  setFilterKind: (k: BookKind | "all") => void;
+  setFilterGenre: (g: string | null) => void;
+  setFilterOwnership: (o: OwnershipFilter) => void;
+  /** Muat ulang daftar seri & genre tanpa tampilan "Memuat…". */
+  refreshMeta: () => Promise<void>;
+  /** Simpan seri (melempar error ke pemanggil), lalu muat ulang buku & seri. */
+  updateSeries: (id: number, series: SeriesInfo) => Promise<SeriesInfo>;
+  /**
+   * Hapus buku dari tampilan sekarang, dari database setelah UNDO_MS
+   * (kecuali dibatalkan dengan `undoDelete`).
+   */
+  deleteBook: (book: Book) => void;
+  undoDelete: (id: number) => void;
+  /** Jalankan semua penghapusan yang masih menunggu sekarang juga (saat aplikasi ditutup). */
+  flushDeletes: () => Promise<void>;
   setSearch: (s: string) => void;
   setFilterStatus: (s: ReadStatus | "all") => void;
   setSortBy: (key: SortKey) => void;
   toggleSortDirection: () => void;
 }
 
-export const useBookStore = create<BookStore>((set) => ({
+export const useBookStore = create<BookStore>((set, get) => {
+  /** Penghapusan sungguhan di database; kalau gagal, buku dikembalikan ke tampilan. */
+  async function commitDelete(id: number) {
+    deleteTimers.delete(id);
+    const pending = get().pendingDeletes.find((p) => p.book.id === id);
+    if (!pending) return;
+    try {
+      await invoke("delete_book", { id });
+      set((s) => ({ pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id) }));
+      get().refreshMeta();
+    } catch (e) {
+      set((s) => ({
+        pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id),
+        books: [pending.book, ...s.books],
+        error: `Gagal menghapus "${pending.book.title}": ${errorMessage(e)}`,
+      }));
+    }
+  }
+
+  /** Simpan sampul buku ini ke `covers\` tanpa menunggu; buku di daftar diganti setelah selesai. */
+  function cacheCoverInBackground(book: Book) {
+    if (book.id == null || book.cover_file || !book.cover_url) return;
+    invoke<Book | null>("cache_cover", { id: book.id })
+      .then((b) => b && set((s) => ({ books: s.books.map((x) => (x.id === b.id ? b : x)) })))
+      .catch(() => {}); // gagal (mis. offline): dicoba lagi saat aplikasi dibuka berikutnya
+  }
+
+  return {
   books: [],
+  series: [],
+  tags: [],
+  pendingDeletes: [],
   search: "",
   filterStatus: "all",
   loading: false,
@@ -40,8 +111,14 @@ export const useBookStore = create<BookStore>((set) => ({
   fetchBooks: async () => {
     set({ loading: true, error: null });
     try {
-      const books = await invoke<Book[]>("get_books");
-      set({ books });
+      const [books, series, tags] = await Promise.all([
+        invoke<Book[]>("get_books"),
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      // Buku yang sedang menunggu dihapus tetap disembunyikan.
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      set({ books: books.filter((b) => !hidden.has(b.id)), series, tags });
     } catch (e) {
       set({ error: `Gagal memuat koleksi: ${errorMessage(e)}` });
     } finally {
@@ -53,26 +130,113 @@ export const useBookStore = create<BookStore>((set) => ({
   addBook: async (book) => {
     const added = await invoke<Book>("add_book", { book });
     set((s) => ({ books: [added, ...s.books] }));
+    await get().refreshMeta();
+    cacheCoverInBackground(added);
   },
   updateBook: async (book) => {
     const updated = await invoke<Book>("update_book", { book });
     set((s) => ({
       books: s.books.map((b) => (b.id === updated.id ? updated : b)),
     }));
+    await get().refreshMeta();
+    cacheCoverInBackground(updated);
   },
-  deleteBook: async (id) => {
+  filterKind: "all",
+  filterGenre: null,
+  filterOwnership: "active",
+  setFilterKind: (filterKind) => set({ filterKind }),
+  setFilterGenre: (filterGenre) => set({ filterGenre }),
+  setFilterOwnership: (filterOwnership) => set({ filterOwnership }),
+  reloadAll: async () => {
     try {
-      await invoke("delete_book", { id });
-      set((s) => ({ books: s.books.filter((b) => b.id !== id) }));
-      return true;
+      const [books, series, tags] = await Promise.all([
+        invoke<Book[]>("get_books"),
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      const genre = get().filterGenre;
+      set({
+        books: books.filter((b) => !hidden.has(b.id)),
+        series,
+        tags,
+        // Genre yang sedang difilter bisa saja baru diganti nama atau dihapus.
+        filterGenre: genre && tags.some((t) => t.toLowerCase() === genre.toLowerCase()) ? genre : null,
+      });
     } catch (e) {
-      set({ error: `Gagal menghapus buku: ${errorMessage(e)}` });
-      return false;
+      set({ error: `Gagal memuat ulang koleksi: ${errorMessage(e)}` });
     }
+  },
+  reloadBooks: async () => {
+    try {
+      const books = await invoke<Book[]>("get_books");
+      const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+      set({ books: books.filter((b) => !hidden.has(b.id)) });
+    } catch (e) {
+      set({ error: `Gagal memuat ulang koleksi: ${errorMessage(e)}` });
+    }
+  },
+  refreshMeta: async () => {
+    try {
+      const [series, tags] = await Promise.all([
+        invoke<SeriesInfo[]>("get_series"),
+        invoke<string[]>("get_tags"),
+      ]);
+      set({ series, tags });
+    } catch (e) {
+      set({ error: `Gagal memuat data seri: ${errorMessage(e)}` });
+    }
+  },
+  updateSeries: async (id, series) => {
+    const saved = await invoke<SeriesInfo>("update_series", { id, series });
+    // Nama, jenis, dan genre seri tampil di setiap volumenya: muat ulang semuanya.
+    const [books, all, tags] = await Promise.all([
+      invoke<Book[]>("get_books"),
+      invoke<SeriesInfo[]>("get_series"),
+      invoke<string[]>("get_tags"),
+    ]);
+    const hidden = new Set(get().pendingDeletes.map((p) => p.book.id));
+    set({ books: books.filter((b) => !hidden.has(b.id)), series: all, tags });
+    return saved;
+  },
+  deleteBook: (book) => {
+    const id = book.id;
+    if (id == null || deleteTimers.has(id)) return;
+    set((s) => ({
+      books: s.books.filter((b) => b.id !== id),
+      pendingDeletes: [...s.pendingDeletes, { book, at: Date.now() }],
+    }));
+    deleteTimers.set(id, setTimeout(() => commitDelete(id), UNDO_MS));
+  },
+  undoDelete: (id) => {
+    const timer = deleteTimers.get(id);
+    if (timer === undefined) return; // sudah sedang dihapus
+    clearTimeout(timer);
+    deleteTimers.delete(id);
+    set((s) => {
+      const pending = s.pendingDeletes.find((p) => p.book.id === id);
+      return {
+        pendingDeletes: s.pendingDeletes.filter((p) => p.book.id !== id),
+        books: pending ? [pending.book, ...s.books] : s.books,
+      };
+    });
+  },
+  flushDeletes: async () => {
+    const ids = [...deleteTimers.keys()];
+    ids.forEach((id) => clearTimeout(deleteTimers.get(id)));
+    await Promise.all(ids.map(commitDelete));
   },
   setSearch: (search) => set({ search }),
   setFilterStatus: (filterStatus) => set({ filterStatus }),
-}));
+  };
+});
+
+/** Data seri dengan nama ini (tanpa beda huruf besar/kecil). */
+export function findSeries(series: SeriesInfo[], name?: string | null): SeriesInfo | undefined {
+  if (!name) return undefined;
+  const key = name.trim().toLowerCase();
+  return series.find((s) => s.name.toLowerCase() === key);
+}
 
 export function errorMessage(e: unknown): string {
   if (typeof e === "string") return e;
@@ -88,10 +252,11 @@ function parseDbTime(value?: string): number {
 }
 
 export function useFilteredBooks() {
-  const { books, search, filterStatus, sortBy, sortDirection } = useBookStore();
+  const { books, search, filterStatus, sortBy, sortDirection, filterKind, filterGenre, filterOwnership } = useBookStore();
 
   const filtered = books.filter((b) => {
     const matchStatus = filterStatus === "all" || b.status === filterStatus;
+    if (!matchesFilters(b, filterKind, filterGenre, filterOwnership)) return false;
     const q = search.toLowerCase();
     const matchSearch =
       !q ||
@@ -133,4 +298,27 @@ export function useFilteredBooks() {
     return sortDirection === "asc" ? cmp : -cmp;
   });
   return sorted;
+}
+
+/** Filter jenis, genre, dan kepemilikan (dipakai daftar buku dan rak seri). */
+export function matchesFilters(
+  b: Book,
+  kind: BookKind | "all",
+  genre: string | null,
+  ownership: OwnershipFilter,
+): boolean {
+  if (kind !== "all" && (b.kind ?? "light_novel") !== kind) return false;
+  if (genre && !splitGenre(b.genre).some((g) => g.toLowerCase() === genre.toLowerCase())) return false;
+  const o = b.ownership ?? "owned";
+  switch (ownership) {
+    case "active": return o !== "sold";
+    case "owned": return o === "owned" || o === "loaned";
+    case "all": return true;
+    default: return o === ownership;
+  }
+}
+
+/** Ada filter selain status/cari yang sedang aktif. */
+export function hasExtraFilters(s: { filterKind: string; filterGenre: string | null; filterOwnership: OwnershipFilter }) {
+  return s.filterKind !== "all" || !!s.filterGenre || s.filterOwnership !== "active";
 }

@@ -1,9 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Book, BookFormData, ReadStatus } from "../types";
-import { useBookStore, errorMessage } from "../store/bookStore";
+import { useMemo, useRef, useState } from "react";
+import {
+  kindLabel, languageLabel, ownershipLabel, splitGenre,
+  type Book, type BookFormData, type BookKind, type Ownership, type ReadStatus,
+} from "../types";
+import { useBookStore, errorMessage, findSeries } from "../store/bookStore";
 import { parseSeries, formatVolume } from "../lib/series";
 import { Dialog } from "./Dialog";
 import { Cover } from "./Cover";
+import { GenreChips, TagInput } from "./TagInput";
 import { CheckIcon, CloseIcon, TrashIcon, UploadIcon } from "./icons";
 
 const statusOptions: { value: ReadStatus; label: string }[] = [
@@ -24,6 +28,7 @@ const empty: BookFormData = {
   year: "", pages: "", genre: "", cover_url: "",
   description: "", status: "unread", rating: "", notes: "",
   series: "", volume: "",
+  kind: "light_novel", language: "id", ownership: "owned", loaned_to: "",
 };
 
 function bookToForm(book: Book): BookFormData {
@@ -42,6 +47,10 @@ function bookToForm(book: Book): BookFormData {
     notes: book.notes ?? "",
     series: book.series ?? "",
     volume: book.volume != null ? formatVolume(book.volume) : "",
+    kind: book.kind ?? "light_novel",
+    language: book.language ?? "id",
+    ownership: book.ownership ?? "owned",
+    loaned_to: book.loaned_to ?? "",
   };
 }
 
@@ -59,31 +68,13 @@ function toInt(value: string): number | undefined {
 }
 
 export function BookModal({ book, preset, onClose }: Props) {
-  const { addBook, updateBook, deleteBook, books } = useBookStore();
-  // Hapus perlu dua klik: klik pertama minta konfirmasi, batal sendiri setelah 4 detik.
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  useEffect(() => {
-    if (!confirmDelete) return;
-    const t = setTimeout(() => setConfirmDelete(false), 4000);
-    return () => clearTimeout(t);
-  }, [confirmDelete]);
+  const { addBook, updateBook, deleteBook, books, series: allSeries, tags: allTags } = useBookStore();
 
-  async function handleDelete() {
-    if (!book?.id || deleting) return;
-    if (!confirmDelete) {
-      setConfirmDelete(true);
-      return;
-    }
-    setDeleting(true);
-    const ok = await deleteBook(book.id);
-    if (ok) {
-      onClose();
-    } else {
-      setDeleting(false);
-      setConfirmDelete(false);
-      setError("Buku gagal dihapus. Lihat pesan di atas daftar buku.");
-    }
+  // Hapus cukup sekali klik: notifikasi "Batalkan" muncul 5 detik sebelum database diubah.
+  function handleDelete() {
+    if (!book) return;
+    deleteBook(book);
+    onClose();
   }
   // Modal di-mount ulang setiap dibuka, jadi isi awal cukup dihitung sekali di sini.
   const [form, setForm] = useState<BookFormData>(() =>
@@ -104,6 +95,13 @@ export function BookModal({ book, preset, onClose }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [hoverRating, setHoverRating] = useState(0);
   const isEdit = !!book;
+  // Sampul lokal (`covers\`) berlaku selama link sampul tidak diganti di form.
+  const [coverFile, setCoverFile] = useState(book?.cover_file ?? "");
+  const localCover = coverFile && form.cover_url === (book?.cover_url ?? "") ? coverFile : null;
+  // Seri yang sudah ada menyimpan jenis & genre sendiri (diubah lewat Edit Seri).
+  const seriesName = form.series.trim();
+  const existingSeries = findSeries(allSeries, seriesName);
+  const genreTags = splitGenre(form.genre);
 
   function handleFilePick(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -147,14 +145,21 @@ export function BookModal({ book, preset, onClose }: Props) {
       publisher: form.publisher || undefined,
       year: toInt(form.year),
       pages: toInt(form.pages),
-      genre: form.genre || undefined,
+      // Volume seri yang sudah ada: genre & jenis diatur di seri, tidak dikirim dari sini.
+      genre: existingSeries ? undefined : form.genre || undefined,
       cover_url: form.cover_url || undefined,
+      // "" = sampul dihapus di form (termasuk sampul lokal tanpa link).
+      cover_file: book?.cover_file && !coverFile ? "" : undefined,
       description: form.description || undefined,
       status: form.status,
       rating: toInt(form.rating),
       notes: form.notes || undefined,
       series: form.series.trim() || undefined,
       volume: toFloat(form.volume),
+      kind: existingSeries ? undefined : form.kind,
+      language: form.language,
+      ownership: form.ownership,
+      loaned_to: form.ownership === "loaned" ? form.loaned_to.trim() || undefined : undefined,
     };
     setSaving(true);
     setError(null);
@@ -176,20 +181,16 @@ export function BookModal({ book, preset, onClose }: Props) {
   const lbl = "block text-xs font-medium text-muted mb-1";
   const rating = toInt(form.rating) ?? 0;
   const shownRating = hoverRating || rating;
-  const busy = saving || deleting;
+  const busy = saving;
 
   const footer = (
     <>
       {isEdit && (
         <button type="button" onClick={handleDelete} disabled={busy}
-          title={confirmDelete ? "Klik sekali lagi untuk menghapus" : "Hapus buku ini"}
-          className={`h-10 flex items-center gap-2 px-3 rounded-lg text-sm transition-colors disabled:opacity-60 ${
-            confirmDelete
-              ? "bg-danger-solid text-white hover:bg-danger-solid-hover font-medium"
-              : "text-danger hover:bg-danger-soft"
-          }`}>
+          title="Hapus buku ini (bisa dibatalkan selama 5 detik)"
+          className="h-10 flex items-center gap-2 px-3 rounded-lg text-sm text-danger hover:bg-danger-soft transition-colors disabled:opacity-60">
           <TrashIcon />
-          {deleting ? "Menghapus…" : confirmDelete ? "Yakin hapus?" : "Hapus"}
+          Hapus
         </button>
       )}
       <div className="flex-1" />
@@ -213,8 +214,9 @@ export function BookModal({ book, preset, onClose }: Props) {
           <div className="shrink-0 w-28 space-y-2">
             <Cover
               url={form.cover_url || undefined}
+              file={localCover}
               title={form.series || form.title || "?"}
-              label={form.cover_url ? undefined : (form.volume || undefined)}
+              label={form.cover_url || localCover ? undefined : (form.volume || undefined)}
               className="w-28 h-42 rounded-md border border-line"
               initialClass="text-4xl"
             />
@@ -227,10 +229,10 @@ export function BookModal({ book, preset, onClose }: Props) {
               <UploadIcon size={14} />
               Pilih file
             </button>
-            {form.cover_url && (
+            {(form.cover_url || localCover) && (
               <button
                 type="button"
-                onClick={() => set("cover_url", "")}
+                onClick={() => { set("cover_url", ""); setCoverFile(""); }}
                 className="w-full h-7 flex items-center justify-center gap-1 text-xs text-muted hover:text-danger transition-colors"
               >
                 <CloseIcon size={12} />
@@ -331,6 +333,67 @@ export function BookModal({ book, preset, onClose }: Props) {
           </div>
         </div>
 
+        {/* Jenis & genre: milik seri kalau seri-nya sudah ada */}
+        {existingSeries ? (
+          <div className="rounded-lg border border-line bg-sunken/50 px-3 py-2.5 text-sm">
+            <p className="text-ink-soft">
+              <span className="text-muted">Jenis & genre mengikuti seri </span>
+              <span className="font-medium text-ink">{existingSeries.name}</span>
+              <span className="text-muted">: </span>
+              {kindLabel[existingSeries.kind ?? "light_novel"]}
+            </p>
+            {existingSeries.tags.length > 0 ? (
+              <div className="mt-1.5"><GenreChips tags={existingSeries.tags} size="xs" /></div>
+            ) : (
+              <p className="mt-0.5 text-xs text-muted">Seri ini belum punya genre.</p>
+            )}
+            <p className="mt-1.5 text-xs text-muted">Ubah lewat tombol "Edit seri" di halaman seri.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-[10rem_1fr] gap-3">
+            <div>
+              <label htmlFor="bm-kind" className={lbl}>Jenis</label>
+              <select id="bm-kind" className={inp} value={form.kind}
+                onChange={(e) => set("kind", e.target.value as BookKind)}>
+                {Object.entries(kindLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="bm-genre" className={lbl}>
+                Genre{seriesName && <span className="font-normal"> (untuk seri baru "{seriesName}")</span>}
+              </label>
+              <TagInput id="bm-genre" value={genreTags} suggestions={allTags}
+                onChange={(t) => set("genre", t.join(", "))} />
+            </div>
+          </div>
+        )}
+
+        {/* Kepemilikan & edisi */}
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label htmlFor="bm-ownership" className={lbl}>Kepemilikan</label>
+            <select id="bm-ownership" className={inp} value={form.ownership}
+              onChange={(e) => set("ownership", e.target.value as Ownership)}>
+              {Object.entries(ownershipLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+          {form.ownership === "loaned" ? (
+            <div>
+              <label htmlFor="bm-loaned" className={lbl}>Dipinjam oleh</label>
+              <input id="bm-loaned" className={inp} value={form.loaned_to} placeholder="Nama peminjam"
+                onChange={(e) => set("loaned_to", e.target.value)} />
+            </div>
+          ) : <div />}
+          <div>
+            <label htmlFor="bm-language" className={lbl}>Bahasa edisi</label>
+            <select id="bm-language" className={inp} value={form.language}
+              onChange={(e) => set("language", e.target.value)}>
+              {Object.entries(languageLabel).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {!(form.language in languageLabel) && <option value={form.language}>{form.language}</option>}
+            </select>
+          </div>
+        </div>
+
         {/* Detail */}
         <div className="grid grid-cols-4 gap-3">
           <div>
@@ -344,16 +407,10 @@ export function BookModal({ book, preset, onClose }: Props) {
               onChange={(e) => set("pages", e.target.value)} />
           </div>
           <div className="col-span-2">
-            <label htmlFor="bm-genre" className={lbl}>Genre</label>
-            <input id="bm-genre" className={inp} value={form.genre}
-              onChange={(e) => set("genre", e.target.value)} />
+            <label htmlFor="bm-isbn" className={lbl}>ISBN</label>
+            <input id="bm-isbn" className={inp} value={form.isbn} placeholder="mis. 9786026383457"
+              onChange={(e) => set("isbn", e.target.value)} />
           </div>
-        </div>
-
-        <div>
-          <label htmlFor="bm-isbn" className={lbl}>ISBN</label>
-          <input id="bm-isbn" className={inp} value={form.isbn} placeholder="mis. 9786026383457"
-            onChange={(e) => set("isbn", e.target.value)} />
         </div>
 
         <div>

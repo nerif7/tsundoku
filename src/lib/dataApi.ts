@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { Book } from "../types";
 
 // Pembungkus command backup / export / import di `src-tauri/src/commands.rs`.
 
@@ -35,6 +36,131 @@ export interface ImportResult {
   backup_path: string;
 }
 
+/** Satu backup terverifikasi di `backup/manifest.json`. */
+export interface BackupEntry {
+  file: string;
+  kind: "otomatis" | "tutup" | "manual";
+  /** Waktu lokal "YYYY-MM-DD HH:MM:SS". */
+  created_at: string;
+  size: number;
+  fingerprint: string;
+  books: number;
+  series: number;
+  /** Waktu unggah ke Cloudflare R2; tidak ada = belum (antrean). */
+  uploaded?: string | null;
+}
+
+export interface BackupStatus {
+  last: BackupEntry | null;
+  count: number;
+  warning: string | null;
+  cloud_configured: boolean;
+  last_upload: string | null;
+  pending_upload: number;
+  cloud_warning: string | null;
+}
+
+export interface CloseCheck {
+  changed: boolean;
+  summary: string;
+}
+
+export interface CheckResult {
+  file: string;
+  ok: boolean;
+  message: string;
+}
+
+/** Backup otomatis saat dibuka; null kalau tidak perlu (sudah hari ini / data tidak berubah). */
+export const autoBackup = () => invoke<BackupEntry | null>("auto_backup");
+
+export const backupStatus = () => invoke<BackupStatus>("backup_status");
+
+export const closeCheck = () => invoke<CloseCheck>("close_check");
+
+/** null kalau data sama dengan backup terakhir (tidak perlu backup baru). */
+export const backupOnClose = () => invoke<BackupEntry | null>("backup_on_close");
+
+export const checkBackups = () => invoke<CheckResult[]>("check_backups");
+
+// ---- Cloudflare R2 (kunci hanya dikirim saat disimpan; tidak pernah dibaca balik)
+
+export interface CloudInfo {
+  account_id: string | null;
+  bucket: string | null;
+  /** Kunci tersimpan di Windows Credential Manager. */
+  has_keys: boolean;
+}
+
+export interface SyncResult {
+  uploaded: number;
+  deleted: number;
+  /** Sampul baru yang diunggah. */
+  covers: number;
+}
+
+// ---- Sampul lokal (`covers\` di sebelah books.db)
+
+export interface CacheResult {
+  saved: number;
+  /** "Judul: alasan" */
+  failed: string[];
+}
+
+/** URL untuk file sampul lokal (protokol `cover://`, dilayani sisi Rust). */
+export const coverSrc = (file: string) => convertFileSrc(file, "cover");
+
+/** Simpan sampul satu buku ke lokal; buku terbaru, atau null kalau tidak ada yang perlu. */
+export const cacheCover = (id: number) => invoke<Book | null>("cache_cover", { id });
+
+/** "Unduh semua sampul" yang belum tersimpan lokal. */
+export const cacheMissingCovers = () => invoke<CacheResult>("cache_missing_covers");
+
+export interface RemoteBackup {
+  key: string;
+  kind: "otomatis" | "tutup" | "manual";
+  created_at: string;
+  size: number;
+}
+
+export const cloudInfo = () => invoke<CloudInfo>("cloud_info");
+
+/** Kunci kosong = tetap pakai kunci yang tersimpan. */
+export const cloudSave = (accountId: string, bucket: string, accessKeyId?: string, secretAccessKey?: string) =>
+  invoke<void>("cloud_save", { accountId, bucket, accessKeyId, secretAccessKey });
+
+export const cloudClear = () => invoke<void>("cloud_clear");
+export const cloudTest = () => invoke<void>("cloud_test");
+
+/** null kalau cloud belum diatur. */
+export const cloudSync = () => invoke<SyncResult | null>("cloud_sync");
+
+export const cloudListBackups = () => invoke<RemoteBackup[]>("cloud_list_backups");
+export const cloudDownloadBackup = (key: string) => invoke<BackupInfo>("cloud_download_backup", { key });
+
+/** Jalankan `cloudSync`, tapi menyerah menunggu setelah `ms` (unggahan dilanjutkan lain kali). */
+export async function cloudSyncWithin(ms: number): Promise<"ok" | "timeout" | "off"> {
+  const timeout = new Promise<"timeout">((r) => setTimeout(() => r("timeout"), ms));
+  const run = cloudSync().then((r) => (r ? ("ok" as const) : ("off" as const)));
+  return Promise.race([run, timeout]);
+}
+
+/** "2026-12-23 09:12:00" -> "hari ini 09:12" / "kemarin 22:05" / "20 Des 2026 09:12" */
+export function formatBackupTime(t: string): string {
+  const [date, time = ""] = t.split(" ");
+  const hm = time.slice(0, 5);
+  const now = new Date();
+  const iso = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  if (date === iso(now)) return `hari ini ${hm}`;
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (date === iso(y)) return `kemarin ${hm}`;
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+  const [yy, mm, dd] = date.split("-").map(Number);
+  return `${dd} ${months[mm - 1] ?? "?"} ${yy} ${hm}`;
+}
+
 /** Mengembalikan path file backup. */
 export const backupDb = () => invoke<string>("backup_db");
 
@@ -60,3 +186,27 @@ export const applyRestore = (filePath: string) =>
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
+
+// ---- Genre & buku terhapus
+
+export interface TagStat {
+  name: string;
+  series: number;
+  books: number;
+}
+
+export const getTagStats = () => invoke<TagStat[]>("get_tag_stats");
+/** true kalau digabung dengan genre yang sudah ada. */
+export const renameTag = (oldName: string, newName: string) => invoke<boolean>("rename_tag", { old: oldName, new: newName });
+export const deleteTag = (name: string) => invoke<void>("delete_tag", { name });
+
+export interface DeletedEntry {
+  index: number;
+  deleted_at: string;
+  book: Book;
+  /** Buku dengan judul, seri, dan volume yang sama sudah ada lagi. */
+  exists: boolean;
+}
+
+export const getDeletedBooks = () => invoke<DeletedEntry[]>("get_deleted_books");
+export const restoreDeletedBook = (index: number) => invoke<Book>("restore_deleted_book", { index });

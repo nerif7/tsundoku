@@ -1,6 +1,15 @@
 import type { ReactNode } from "react";
-import type { ReadStatus, SortKey } from "../types";
-import { useBookStore } from "../store/bookStore";
+import { kindLabel, splitGenre, type BookKind, type ReadStatus, type SortKey } from "../types";
+import { hasExtraFilters, useBookStore, type OwnershipFilter } from "../store/bookStore";
+
+const ownershipOptions: { value: OwnershipFilter; label: string }[] = [
+  { value: "active", label: "Koleksi" },
+  { value: "owned", label: "Dimiliki" },
+  { value: "wishlist", label: "Wishlist" },
+  { value: "loaned", label: "Dipinjamkan" },
+  { value: "sold", label: "Dijual" },
+  { value: "all", label: "Semua + dijual" },
+];
 
 const statusOptions: { value: ReadStatus | "all"; label: string }[] = [
   { value: "all",      label: "Semua" },
@@ -54,7 +63,20 @@ export function Toolbar({ onAdd, viewMode, onViewChange }: Props) {
   const {
     search, filterStatus, setSearch, setFilterStatus,
     sortBy, sortDirection, setSortBy, toggleSortDirection,
+    books, tags, filterKind, filterGenre, filterOwnership, setFilterKind, setFilterGenre, setFilterOwnership,
   } = useBookStore();
+  const extra = hasExtraFilters({ filterKind, filterGenre, filterOwnership });
+
+  // Filter tambahan hanya tampil kalau ada gunanya (mis. koleksi berisi lebih dari satu jenis).
+  const kinds = [...new Set(books.map((b) => b.kind ?? "light_novel"))];
+  const usedGenres = tags.filter((t) => books.some((b) => splitGenre(b.genre).some((g) => g.toLowerCase() === t.toLowerCase())));
+  const showKind = kinds.length > 1 || filterKind !== "all";
+  const showGenre = usedGenres.length > 0 || !!filterGenre;
+  const showOwnership = books.some((b) => (b.ownership ?? "owned") !== "owned") || filterOwnership !== "active";
+  const sel = (active: boolean) =>
+    `h-8 max-w-40 text-[13px] px-1.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-accent cursor-pointer ${
+      active ? "bg-ink text-surface border-ink" : "bg-sunken text-ink border-line"
+    }`;
 
   return (
     <section aria-label="Cari dan filter" className="bg-surface border border-line rounded-lg p-3 mb-6 space-y-3">
@@ -81,7 +103,7 @@ export function Toolbar({ onAdd, viewMode, onViewChange }: Props) {
       </div>
 
       {/* Baris 2: filter status | urutkan + tampilan */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div role="group" aria-label="Filter status" className="flex flex-wrap gap-1.5">
           {statusOptions.map((opt) => {
             const active = filterStatus === opt.value;
@@ -102,12 +124,45 @@ export function Toolbar({ onAdd, viewMode, onViewChange }: Props) {
           })}
         </div>
 
+        {(showKind || showGenre || showOwnership) && (
+          <div role="group" aria-label="Filter lain" className="flex flex-wrap items-center gap-1.5">
+            {showGenre && (
+              <select aria-label="Filter genre" value={filterGenre ?? ""} className={sel(!!filterGenre)}
+                onChange={(e) => setFilterGenre(e.target.value || null)}>
+                <option value="">Genre</option>
+                {usedGenres.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            )}
+            {showKind && (
+              <select aria-label="Filter jenis" value={filterKind} className={sel(filterKind !== "all")}
+                onChange={(e) => setFilterKind(e.target.value as BookKind | "all")}>
+                <option value="all">Jenis</option>
+                {(Object.keys(kindLabel) as BookKind[]).map((k) => <option key={k} value={k}>{kindLabel[k]}</option>)}
+              </select>
+            )}
+            {showOwnership && (
+              <select aria-label="Filter kepemilikan" title="Koleksi = semua kecuali yang sudah dijual" value={filterOwnership} className={sel(filterOwnership !== "active")}
+                onChange={(e) => setFilterOwnership(e.target.value as OwnershipFilter)}>
+                {ownershipOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            )}
+            {extra && (
+              <button onClick={() => { setFilterGenre(null); setFilterKind("all"); setFilterOwnership("active"); }}
+                title="Hapus filter genre, jenis, dan kepemilikan" aria-label="Hapus filter"
+                className="w-8 h-8 flex items-center justify-center rounded-lg text-muted hover:text-ink hover:bg-sunken">
+                <svg {...svg} width={14} height={14}><path d="M18 6L6 18M6 6l12 12" /></svg>
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="ml-auto flex items-center gap-2">
           <label className="flex items-center gap-2 text-[13px] text-muted">
-            Urutkan
+            <span className="sr-only">Urutkan</span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortKey)}
+              title="Urutkan"
               className="h-8 bg-sunken text-ink text-[13px] px-2 border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-accent cursor-pointer"
             >
               {sortOptions.map((opt) => (
