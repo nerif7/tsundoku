@@ -1,0 +1,221 @@
+@import "tailwindcss";
+
+/*
+ * Tema Washi untuk HP. Token warna disalin dari src/index.css aplikasi Windows
+ * (sumber utamanya di sana; kalau warna di sana berubah, salin ulang bagian ini).
+ * Terang/gelap mengikuti pengaturan HP lewat <html data-theme>, diset di main.tsx.
+ */
+
+/* Terang: kertas washi */
+:root {
+  color-scheme: light;
+
+  /* Permukaan */
+  --paper: #f2eee4;          /* latar halaman */
+  --surface: #fffdf8;        /* kartu, header, dialog */
+  --sunken: #f7f3ea;         /* input, tag, area dalam kartu */
+  --sunken-hover: #ede7da;
+  --line: #e2dccf;           /* garis tepi */
+  --line-strong: #cfc7b6;
+
+  /* Teks */
+  --ink: #1e1c19;            /* sumi */
+  --ink-soft: #3d3933;
+  --muted: #66605a;
+
+  /* Aksen vermilion */
+  --accent: #b8361f;
+  --accent-hover: #9f2d19;
+  --accent-soft: #f6e3dd;
+  --on-accent: #ffffff;
+
+  /* Status: teks (danger) dan tombol solid (danger-solid, teks putih) */
+  --danger: #b42318;
+  --danger-solid: #b42318;
+  --danger-solid-hover: #9a1d13;
+  --danger-soft: #fbe9e6;
+  --danger-line: #ebc2bb;
+
+  --success: #2e6b33;
+  --success-solid: #2e6b33;
+  --success-solid-hover: #255a2a;
+  --success-soft: #e4eee2;
+  --success-line: #bcd6b8;
+
+  --info: #2c5a80;
+  --info-solid: #2c5a80;
+  --info-solid-hover: #234a6a;
+  --info-soft: #e6edf3;
+
+  --warn: #8a5a00;
+  --warn-solid: #8a5a00;
+  --warn-solid-hover: #714a00;
+  --warn-soft: #f7edd8;
+  --warn-line: #e3cb98;
+
+  --star: #b8361f;
+  --overlay: rgb(30 28 25 / 0.45);
+
+  /* Sampul pengganti (buku tanpa gambar sampul) */
+  --cover-1: #b8361f;
+  --cover-2: #26313d;
+  --cover-3: #5f6b53;
+  --cover-4: #8c7040;
+
+  /* Rak buku (tampilan Seri) */
+  --shelf: #d9cfbd;
+  --ribbon: #d9a23a;         /* pita pembatas = sedang dibaca */
+}
+
+/* Gelap: tinta sumi */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --paper: #121110;
+  --surface: #1c1b19;
+  --sunken: #252321;
+  --sunken-hover: #2f2c29;
+  --line: #34312c;
+  --line-strong: #46423c;
+
+  --ink: #ece6da;
+  --ink-soft: #cfc8bb;
+  --muted: #a69e92;
+
+  --accent: #e8664e;
+  --accent-hover: #f07b65;
+  --accent-soft: #3a1f19;
+  --on-accent: #140d0b;
+
+  --danger: #f08a7e;
+  --danger-solid: #b8382c;
+  --danger-solid-hover: #cb4536;
+  --danger-soft: #351a17;
+  --danger-line: #5e2a24;
+
+  --success: #a8cfa3;
+  --success-solid: #2f6b35;
+  --success-solid-hover: #3a7d40;
+  --success-soft: #1d2a1d;
+  --success-line: #33503a;
+
+  --info: #a3c3dd;
+  --info-solid: #2f5d86;
+  --info-solid-hover: #3a6c99;
+  --info-soft: #1b2833;
+
+  --warn: #e6b866;
+  --warn-solid: #8a5a00;
+  --warn-solid-hover: #9c6a10;
+  --warn-soft: #2e2414;
+  --warn-line: #5a4520;
+
+  --star: #e8664e;
+  --overlay: rgb(0 0 0 / 0.6);
+
+  --cover-1: #a8402c;
+  --cover-2: #3a4756;
+  --cover-3: #5f6b53;
+  --cover-4: #8c7040;
+
+  --shelf: #3a3530;
+  --ribbon: #e0b04a;
+}
+
+/* Font: Zen Kaku Gothic New untuk teks, Shippori Mincho untuk judul (kelas font-display) */
+@theme {
+  --font-sans: "Zen Kaku Gothic New", "Yu Gothic UI", "Yu Gothic", "Meiryo", system-ui, sans-serif;
+  --font-display: "Shippori Mincho", "Yu Mincho", "Hiragino Mincho ProN", Georgia, serif;
+
+  /* Sudut lebih tajam, khas washi (berlaku untuk semua rounded-* di aplikasi) */
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+}
+
+/* Token → kelas Tailwind (bg-paper, text-ink, border-line, ...) */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-sunken-hover: var(--sunken-hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-muted: var(--muted);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+
+  --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+
+  --color-success: var(--success);
+  --color-success-solid: var(--success-solid);
+  --color-success-solid-hover: var(--success-solid-hover);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+
+  --color-info: var(--info);
+  --color-info-solid: var(--info-solid);
+  --color-info-solid-hover: var(--info-solid-hover);
+  --color-info-soft: var(--info-soft);
+
+  --color-warn: var(--warn);
+  --color-warn-solid: var(--warn-solid);
+  --color-warn-solid-hover: var(--warn-solid-hover);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+
+  --color-star: var(--star);
+  --color-overlay: var(--overlay);
+
+  --color-cover-1: var(--cover-1);
+  --color-cover-2: var(--cover-2);
+  --color-cover-3: var(--cover-3);
+  --color-cover-4: var(--cover-4);
+
+  --color-shelf: var(--shelf);
+  --color-ribbon: var(--ribbon);
+}
+
+html,
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Gulir mendatar tanpa batang gulir (rak sampul) */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Pita "sedang dibaca" di sudut sampul */
+.ribbon {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}

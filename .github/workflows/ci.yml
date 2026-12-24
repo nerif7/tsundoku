@@ -1,5 +1,5 @@
 # Cek otomatis setiap push ke branch mana pun dan setiap pull request:
-# versi seragam, TypeScript + build frontend, lalu tes Rust.
+# versi seragam, TypeScript + build frontend, lalu tes Rust; job kedua mengecek viewer/.
 name: CI
 
 on:
@@ -52,3 +52,25 @@ jobs:
       # Tes yang memakai database asli diberi #[ignore], jadi otomatis dilewati di sini.
       - name: Tes Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  # Tampilan Android (folder viewer/, paket npm sendiri): TypeScript + build.
+  viewer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: viewer
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: viewer/package-lock.json
+
+      - name: Install dependensi viewer
+        run: npm ci
+
+      - name: TypeScript (tampilan, Worker, vite.config) + build
+        run: npm run build
