@@ -248,6 +248,13 @@ export interface GramediaSeriesPreview {
   id: number;
   name: string;
   keyword: string;
+  /** Kata kunci khusus tersimpan (bukan nama seri). */
+  custom_keyword: boolean;
+  /** Lini pilihan user; null = otomatis. */
+  line_override: GramediaLine | null;
+  /** Tebakan lini dari produk yang ditemukan. */
+  guessed_line: GramediaLine | null;
+  original_title: string | null;
   skipped: string | null;
   /** Saklar "Pantau di Gramedia". */
   monitor: boolean;
@@ -260,6 +267,14 @@ export interface GramediaSeriesPreview {
 
 /** Pratinjau hanya-baca dari Gramedia (±1 detik per seri). Tidak mengubah data. */
 export const gramediaPreview = () => invoke<GramediaSeriesPreview[]>("gramedia_preview");
+
+/** "Coba": cek satu seri dengan kata kunci / lini isian, tanpa menyimpan. */
+export const gramediaTry = (seriesId: number, keyword: string, line: GramediaLine | null) =>
+  invoke<GramediaSeriesPreview>("gramedia_try", { seriesId, keyword, line });
+
+/** Simpan cara pencarian (null = bawaan: nama seri / lini otomatis). */
+export const gramediaSaveSearch = (seriesId: number, keyword: string | null, line: GramediaLine | null) =>
+  invoke<void>("gramedia_save_search", { seriesId, keyword, line });
 
 /** Nyalakan / matikan pantau Gramedia untuk satu seri (pengaturan, bukan data koleksi). */
 export const gramediaSetMonitor = (seriesId: number, on: boolean) =>

@@ -682,6 +682,38 @@ pub async fn gramedia_preview(app: AppHandle) -> Result<Vec<crate::gramedia::Ser
         .map_err(|e| e.to_string())
 }
 
+/// "Coba" di panel Atur pencarian: cek satu seri dengan isian sementara, tanpa menyimpan.
+#[tauri::command]
+pub async fn gramedia_try(
+    app: AppHandle,
+    series_id: i64,
+    keyword: String,
+    line: Option<crate::gramedia::Line>,
+) -> Result<crate::gramedia::SeriesPreview, String> {
+    let input = with_db(app, move |conn, _| {
+        let s = crate::gramedia::inputs(conn)?
+            .into_iter()
+            .find(|s| s.id == series_id)
+            .ok_or("Seri tidak ditemukan.")?;
+        crate::gramedia::trial_input(s, &keyword, line)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || crate::gramedia::preview_live(vec![input]).remove(0))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Simpan cara pencarian satu seri (`keyword`/`line` kosong = bawaan). Hanya pengaturan.
+#[tauri::command]
+pub async fn gramedia_save_search(
+    app: AppHandle,
+    series_id: i64,
+    keyword: Option<String>,
+    line: Option<crate::gramedia::Line>,
+) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::save_search(conn, series_id, keyword.as_deref(), line)).await
+}
+
 /// Saklar "Pantau di Gramedia" per seri (hanya pengaturan, bukan data koleksi).
 #[tauri::command]
 pub async fn gramedia_set_monitor(app: AppHandle, series_id: i64, on: bool) -> Result<(), String> {

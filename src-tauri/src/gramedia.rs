@@ -448,6 +448,12 @@ pub struct SeriesInput {
     pub monitor: bool,
     /// Volume yang ada di rak (dimiliki + dipinjamkan), urut naik.
     pub owned: Vec<f64>,
+    /// Judul asli dari Edit seri (untuk tombol "Pakai judul asli").
+    pub original_title: Option<String>,
+    /// Kata kunci khusus (tahap 3); `None` = nama seri.
+    pub keyword: Option<String>,
+    /// Lini judul pilihan user (tahap 3); `None` = tebak otomatis.
+    pub line: Option<Line>,
 }
 
 /// Hasil pratinjau satu seri. Hanya dibaca; tidak ada yang disimpan.
@@ -456,6 +462,13 @@ pub struct SeriesPreview {
     pub id: i64,
     pub name: String,
     pub keyword: String,
+    /// Kata kunci khusus tersimpan (bukan nama seri).
+    pub custom_keyword: bool,
+    /// Lini pilihan user; `None` = otomatis.
+    pub line_override: Option<Line>,
+    /// Hasil tebakan lini dari produk yang ditemukan (ditampilkan di "Otomatis — tertebak: …").
+    pub guessed_line: Option<Line>,
+    pub original_title: Option<String>,
     /// Kenapa seri tidak dicek (tidak diikuti / tamat / pantau dimatikan); `None` = dicek.
     pub skipped: Option<String>,
     /// Saklar "Pantau di Gramedia" untuk seri ini.
@@ -495,10 +508,96 @@ pub fn set_monitored(conn: &Connection, series_id: i64, on: bool) -> Result<(), 
         return Err("Seri tidak ditemukan.".into());
     }
     if on {
-        crate::db::delete_setting(conn, &monitor_key(series_id))
+        crate::db::delete_setting(conn, &monitor_key(series_id))?;
     } else {
-        crate::db::set_setting(conn, &monitor_key(series_id), "1")
+        crate::db::set_setting(conn, &monitor_key(series_id), "1")?;
     }
+    prune_orphans(conn)
+}
+
+fn keyword_key(series_id: i64) -> String {
+    format!("gramedia.keyword.{series_id}")
+}
+
+fn line_key(series_id: i64) -> String {
+    format!("gramedia.line.{series_id}")
+}
+
+fn line_from_str(s: &str) -> Option<Line> {
+    match s {
+        "light_novel" => Some(Line::LightNovel),
+        "plain" => Some(Line::Plain),
+        _ => None,
+    }
+}
+
+fn line_to_str(l: Line) -> &'static str {
+    match l {
+        Line::LightNovel => "light_novel",
+        Line::Plain => "plain",
+    }
+}
+
+/// Rapikan & periksa kata kunci: tidak kosong, paling panjang 100 karakter, tanpa karakter kontrol.
+pub fn clean_keyword(k: &str) -> Result<String, String> {
+    let k = k.split_whitespace().collect::<Vec<_>>().join(" ");
+    if k.is_empty() {
+        return Err("Kata kunci tidak boleh kosong.".into());
+    }
+    if k.chars().count() > 100 {
+        return Err("Kata kunci paling panjang 100 karakter.".into());
+    }
+    if k.chars().any(char::is_control) {
+        return Err("Kata kunci berisi karakter yang tidak sah.".into());
+    }
+    Ok(k)
+}
+
+fn series_name(conn: &Connection, series_id: i64) -> Result<String, String> {
+    conn.query_row("SELECT name FROM series WHERE id = ?1", [series_id], |r| {
+        r.get(0)
+    })
+    .map_err(|e| match e {
+        rusqlite::Error::QueryReturnedNoRows => "Seri tidak ditemukan.".to_string(),
+        e => e.to_string(),
+    })
+}
+
+/// Simpan cara pencarian satu seri. `keyword`: `None` atau sama dengan nama seri = bawaan
+/// (kunci dihapus). `line`: `None` = otomatis (kunci dihapus). Hanya pengaturan.
+pub fn save_search(
+    conn: &Connection,
+    series_id: i64,
+    keyword: Option<&str>,
+    line: Option<Line>,
+) -> Result<(), String> {
+    let name = series_name(conn, series_id)?;
+    let keyword = keyword.map(clean_keyword).transpose()?;
+    match keyword {
+        Some(k) if normalize(&k) != normalize(&name) => {
+            crate::db::set_setting(conn, &keyword_key(series_id), &k)?
+        }
+        _ => crate::db::delete_setting(conn, &keyword_key(series_id))?,
+    }
+    match line {
+        Some(l) => crate::db::set_setting(conn, &line_key(series_id), line_to_str(l))?,
+        None => crate::db::delete_setting(conn, &line_key(series_id))?,
+    }
+    prune_orphans(conn)
+}
+
+/// Hapus pengaturan `gramedia.*` milik seri yang sudah tidak ada (mis. terhapus otomatis
+/// saat buku terakhirnya dihapus). Dipanggil saat pengaturan disimpan, bukan saat pratinjau.
+fn prune_orphans(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "DELETE FROM settings
+         WHERE (key LIKE 'gramedia.off.%' OR key LIKE 'gramedia.keyword.%' OR key LIKE 'gramedia.line.%')
+           AND CAST(substr(key, length(rtrim(key, '0123456789')) + 1) AS INTEGER)
+               NOT IN (SELECT id FROM series)",
+        [],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 /// Seri + volume di rak, dibaca sekali dari database (lalu koneksi dilepas sebelum jaringan).
@@ -516,11 +615,18 @@ pub fn inputs(conn: &Connection) -> Result<Vec<SeriesInput>, String> {
                 follow: s.follow.unwrap_or(true),
                 monitor: true,
                 owned: vec![],
+                original_title: s.original_title,
+                keyword: None,
+                line: None,
             })
         })
         .collect();
     for s in &mut out {
         s.monitor = is_monitored(conn, s.id)?;
+        s.keyword = crate::db::get_setting(conn, &keyword_key(s.id))?;
+        s.line = crate::db::get_setting(conn, &line_key(s.id))?
+            .as_deref()
+            .and_then(line_from_str);
     }
     let mut stmt = conn
         .prepare(
@@ -587,12 +693,16 @@ pub fn preview_with(
     let mut out = Vec::with_capacity(inputs.len());
     let mut first = true;
     for s in inputs {
-        let keyword = s.name.clone();
+        let keyword = s.keyword.clone().unwrap_or_else(|| s.name.clone());
         let owned_max = s.owned.last().copied();
         let mut p = SeriesPreview {
             id: s.id,
             name: s.name.clone(),
             keyword: keyword.clone(),
+            custom_keyword: s.keyword.is_some(),
+            line_override: s.line,
+            guessed_line: None,
+            original_title: s.original_title.clone(),
             skipped: skip_reason(&s).map(str::to_string),
             monitor: s.monitor,
             owned: s.owned.clone(),
@@ -608,8 +718,10 @@ pub fn preview_with(
             first = false;
             match fetch_all(&keyword, fetch, pause) {
                 Ok(products) => {
-                    let line = guess_line(&products, &keyword);
-                    let a = analyze(&products, &keyword, line);
+                    let guessed = guess_line(&products, &keyword);
+                    // Tanpa produk tidak ada yang bisa ditebak.
+                    p.guessed_line = (!products.is_empty()).then_some(guessed);
+                    let a = analyze(&products, &keyword, s.line.unwrap_or(guessed));
                     p.suggestion = suggest(&a, s.latest_volume, owned_max);
                     p.analysis = Some(a);
                 }
@@ -632,6 +744,22 @@ pub fn preview_live(inputs: Vec<SeriesInput>) -> Vec<SeriesPreview> {
     let mut fetch = |q: &str, page: u32| http_get(&agent, q, page);
     let mut pause = || std::thread::sleep(Duration::from_secs(1));
     preview_with(inputs, &mut fetch, &mut pause)
+}
+
+/// "Coba" (tahap 3): cek satu seri dengan kata kunci/lini yang sedang diisi, **tanpa menyimpan**.
+/// Dicek walaupun pantau dimatikan / tidak diikuti / tamat, karena user memintanya langsung.
+pub fn trial_input(
+    mut s: SeriesInput,
+    keyword: &str,
+    line: Option<Line>,
+) -> Result<SeriesInput, String> {
+    let k = clean_keyword(keyword)?;
+    s.keyword = (normalize(&k) != normalize(&s.name)).then_some(k);
+    s.line = line;
+    s.monitor = true;
+    s.follow = true;
+    s.status = None;
+    Ok(s)
 }
 
 fn http_get(agent: &ureq::Agent, q: &str, page: u32) -> Result<String, String> {
@@ -1110,6 +1238,9 @@ mod tests {
             follow: true,
             monitor: true,
             owned: owned.to_vec(),
+            original_title: None,
+            keyword: None,
+            line: None,
         }
     }
 
@@ -1319,6 +1450,198 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- tahap 3: kata kunci & lini judul per seri ----
+
+    #[test]
+    fn kata_kunci_khusus_dipakai_untuk_cari_dan_cocokkan() {
+        let mut s = input(1, "Otonari no Tenshi", &[1.0, 2.0, 3.0, 4.0], None);
+        s.keyword = Some("Aku Dimanjakan Tetanggaku yang Seperti Malaikat".into());
+        let mut asked = vec![];
+        let mut fetch = |q: &str, p: u32| {
+            asked.push(q.to_string());
+            fixture_fetch(q, p)
+        };
+        let out = preview_with(vec![s], &mut fetch, &mut || {});
+        assert_eq!(
+            asked,
+            vec!["Aku Dimanjakan Tetanggaku yang Seperti Malaikat"]
+        );
+        let p = &out[0];
+        assert!(p.custom_keyword);
+        assert_eq!(
+            p.name, "Otonari no Tenshi",
+            "nama seri di koleksi tidak berubah"
+        );
+        assert_eq!(
+            p.analysis.as_ref().unwrap().volume_numbers(),
+            ints(&[1.0, 2.0, 3.0, 4.0])
+        );
+        assert!(p.suggestion.is_none());
+    }
+
+    #[test]
+    fn lini_pilihan_mengalahkan_tebakan_dan_peringatan_sku_muncul() {
+        let mut s = input(
+            1,
+            "Classroom of the Elite",
+            &[1.0, 2.0, 3.0, 4.0, 4.5, 5.0],
+            None,
+        );
+        s.line = Some(Line::Plain); // salah pilih: memaksa lini tanpa awalan (= komik)
+        let out = preview_with(vec![s], &mut fixture_fetch, &mut || {});
+        let p = &out[0];
+        assert_eq!(
+            p.guessed_line,
+            Some(Line::LightNovel),
+            "tebakan tetap dilaporkan"
+        );
+        // Tanpa produk: tidak ada tebakan.
+        let mut empty = |_: &str, _: u32| -> Result<String, String> {
+            Ok(r#"{"results":[],"pagination":{"page":1,"total_data":0,"total_page":0,"has_next":false}}"#.into())
+        };
+        let none = preview_with(
+            vec![input(2, "Otonari no Tenshi", &[1.0], None)],
+            &mut empty,
+            &mut || {},
+        );
+        assert_eq!(none[0].guessed_line, None);
+        assert_eq!(p.line_override, Some(Line::Plain));
+        let a = p.analysis.as_ref().unwrap();
+        assert_eq!(a.line, Line::Plain);
+        assert_eq!(a.latest(), Some(12.0), "komik terbaca karena lini dipaksa");
+        assert!(
+            !a.sku_warnings().is_empty(),
+            "peringatan SKU membantu mendeteksi salah pilih"
+        );
+    }
+
+    #[test]
+    fn coba_memakai_isian_tanpa_mengubah_input_asli_di_db() {
+        let mut s = input(1, "Hyouka", &[1.0], None);
+        s.monitor = false;
+        s.status = Some("tamat".into());
+        let t = trial_input(s.clone(), "  Hyouka  ", None).unwrap();
+        assert_eq!(t.keyword, None, "sama dengan nama seri = bawaan");
+        assert!(
+            t.monitor && t.follow && t.status.is_none(),
+            "Coba tetap dicek walau dilewati"
+        );
+        let t = trial_input(s.clone(), "Yonezawa  Honobu", Some(Line::Plain)).unwrap();
+        assert_eq!(t.keyword.as_deref(), Some("Yonezawa Honobu"));
+        assert_eq!(t.line, Some(Line::Plain));
+        assert!(trial_input(s, "   ", None).is_err());
+    }
+
+    #[test]
+    fn simpan_dan_kembalikan_bawaan_cara_pencarian() {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        use crate::db::get_setting;
+        let dir =
+            std::env::temp_dir().join(format!("tsundoku_gramedia_cari_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init_db(&dir.join("books.db")).unwrap();
+        save_book(
+            &conn,
+            &test_book(
+                "Otonari 1",
+                None,
+                "unread",
+                Some("Otonari no Tenshi"),
+                Some(1.0),
+            ),
+            None,
+        )
+        .unwrap();
+        let id = inputs(&conn).unwrap()[0].id;
+
+        save_search(
+            &conn,
+            id,
+            Some(" Aku Dimanjakan  Tetanggaku "),
+            Some(Line::LightNovel),
+        )
+        .unwrap();
+        let s = &inputs(&conn).unwrap()[0];
+        assert_eq!(s.keyword.as_deref(), Some("Aku Dimanjakan Tetanggaku"));
+        assert_eq!(s.line, Some(Line::LightNovel));
+
+        // Kata kunci = nama seri (beda huruf besar/kecil) dianggap bawaan.
+        save_search(&conn, id, Some("otonari NO tenshi"), None).unwrap();
+        assert!(get_setting(&conn, &keyword_key(id)).unwrap().is_none());
+        assert!(get_setting(&conn, &line_key(id)).unwrap().is_none());
+
+        // Isian tidak sah ditolak dan tidak mengubah apa pun.
+        save_search(&conn, id, Some("Kata Kunci"), None).unwrap();
+        assert!(save_search(&conn, id, Some("   "), None).is_err());
+        assert!(save_search(&conn, id, Some(&"x".repeat(101)), None).is_err());
+        assert_eq!(
+            get_setting(&conn, &keyword_key(id)).unwrap().as_deref(),
+            Some("Kata Kunci")
+        );
+        assert!(
+            save_search(&conn, 9999, Some("x"), None).is_err(),
+            "seri tak dikenal ditolak"
+        );
+
+        // Kembalikan bawaan.
+        save_search(&conn, id, None, None).unwrap();
+        let s = &inputs(&conn).unwrap()[0];
+        assert!(s.keyword.is_none() && s.line.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pengaturan_seri_yang_terhapus_dibersihkan() {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        use crate::db::{get_setting, set_setting};
+        let dir =
+            std::env::temp_dir().join(format!("tsundoku_gramedia_yatim_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init_db(&dir.join("books.db")).unwrap();
+        save_book(
+            &conn,
+            &test_book(
+                "Eighty Six 1",
+                None,
+                "unread",
+                Some("Eighty Six"),
+                Some(1.0),
+            ),
+            None,
+        )
+        .unwrap();
+        let id = inputs(&conn).unwrap()[0].id;
+        // Seri 777 sudah tidak ada; kunci lain di luar gramedia.* tidak boleh tersentuh.
+        set_setting(&conn, "gramedia.off.777", "1").unwrap();
+        set_setting(&conn, "gramedia.keyword.777", "lama").unwrap();
+        set_setting(&conn, "gramedia.line.777", "plain").unwrap();
+        set_setting(&conn, "cloud.bucket", "tsundoku").unwrap();
+        set_monitored(&conn, id, false).unwrap();
+        for k in [
+            "gramedia.off.777",
+            "gramedia.keyword.777",
+            "gramedia.line.777",
+        ] {
+            assert!(
+                get_setting(&conn, k).unwrap().is_none(),
+                "{k} harus dihapus"
+            );
+        }
+        assert!(
+            get_setting(&conn, &monitor_key(id)).unwrap().is_some(),
+            "milik seri yang ada tetap"
+        );
+        assert_eq!(
+            get_setting(&conn, "cloud.bucket").unwrap().as_deref(),
+            Some("tsundoku")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn input_dari_database_hanya_volume_di_rak() {
         use crate::commands::save_book;
@@ -1374,6 +1697,9 @@ mod gramedia_asli {
             follow: true,
             monitor: true,
             owned,
+            original_title: None,
+            keyword: None,
+            line: None,
         };
         let out = preview_live(vec![
             mk(1, "Eighty Six", (1..=6).map(f64::from).collect()),

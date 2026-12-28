@@ -1,7 +1,10 @@
 import { useState } from "react";
 import {
   gramediaPreview,
+  gramediaSaveSearch,
   gramediaSetMonitor,
+  gramediaTry,
+  type GramediaLine,
   type GramediaItem,
   type GramediaReason,
   type GramediaSeriesPreview,
@@ -23,6 +26,7 @@ const REASON: Record<GramediaReason, string> = {
 };
 
 const LINE = { light_novel: 'judul berawalan "Light Novel"', plain: "judul tanpa awalan" } as const;
+const LINE_SHORT = { light_novel: "Light Novel", plain: "Tanpa awalan" } as const;
 
 /** [1,2,3,4,4.5,5,7] → "1–4, 4.5, 5, 7" */
 export function volumeRanges(vols: number[]): string {
@@ -183,7 +187,8 @@ export function GramediaPreviewDialog({ onClose }: Props) {
           </p>
           <ul className="space-y-2">
             {sorted.map((p) => (
-              <SeriesRow key={p.id} p={p} onToggle={() => toggle(p)} toggling={toggling === p.id} />
+              <SeriesRow key={p.id} p={p} onToggle={() => toggle(p)} toggling={toggling === p.id}
+                onUpdate={(row) => setRows((rs) => rs && rs.map((r) => (r.id === row.id ? row : r)))} />
             ))}
           </ul>
         </>
@@ -192,7 +197,16 @@ export function GramediaPreviewDialog({ onClose }: Props) {
   );
 }
 
-function SeriesRow({ p, onToggle, toggling }: { p: GramediaSeriesPreview; onToggle: () => void; toggling: boolean }) {
+function SeriesRow({ p: saved, onToggle, toggling, onUpdate }: {
+  p: GramediaSeriesPreview;
+  onToggle: () => void;
+  toggling: boolean;
+  onUpdate: (row: GramediaSeriesPreview) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  /** Hasil "Coba" yang belum disimpan; selama ada, baris menampilkan hasil ini. */
+  const [trial, setTrial] = useState<{ row: GramediaSeriesPreview; keyword: string; line: GramediaLine | null } | null>(null);
+  const p = trial?.row ?? saved;
   const v = verdict(p);
   const a = p.analysis;
   // Peringatan SKU yang berpengaruh: produk di volume terhitung, atau kandidat tanpa nomor
@@ -212,13 +226,41 @@ function SeriesRow({ p, onToggle, toggling }: { p: GramediaSeriesPreview; onTogg
             {" · "}Terbit s/d: {p.latest_volume != null ? `Vol. ${formatVolume(p.latest_volume)}` : "belum diisi"}
             {a && a.volumes.length > 0 && <> · Gramedia: Vol. {volumeRanges(a.volumes.map((x) => x.volume))}</>}
           </p>
-          {a && <p className="text-xs text-muted">Lini: {LINE[a.line]} · kata kunci "{a.keyword}"</p>}
+          {a && p.guessed_line && (
+            <p className="text-xs text-muted">
+              Lini: {LINE[a.line]}{p.line_override ? " (diatur)" : ""}
+              {" · "}{p.custom_keyword ? "kata kunci khusus" : "kata kunci"} "{a.keyword}"
+            </p>
+          )}
         </div>
         <div className="shrink-0 flex flex-col items-end gap-1.5">
           <span className={`text-xs font-medium rounded-full px-2.5 py-1 ${BADGE[v].cls}`}>{BADGE[v].text(p)}</span>
-          <MonitorSwitch on={p.monitor} busy={toggling} onClick={onToggle} name={p.name} />
+          <MonitorSwitch on={saved.monitor} busy={toggling} onClick={onToggle} name={p.name} />
+          {!editing && (
+            <button type="button" onClick={() => setEditing(true)} className="text-xs text-accent hover:underline">
+              Atur pencarian
+            </button>
+          )}
         </div>
       </div>
+
+      {trial && (
+        <div className="mt-2 flex items-center gap-3 rounded-lg bg-info-soft text-info px-3 py-2 text-xs">
+          <span className="flex-1">Hasil coba — belum disimpan. Pakai cara pencarian ini untuk pengecekan berikutnya?</span>
+          <SaveTrial saved={saved} trial={trial} onSaved={(row) => { setTrial(null); setEditing(false); onUpdate(row); }} />
+          <button type="button" onClick={() => setTrial(null)} className="text-info hover:underline">Batal</button>
+        </div>
+      )}
+
+      {editing && (
+        <SearchPanel
+          p={saved}
+          guessed={p.guessed_line}
+          onTrial={(t) => setTrial(t)}
+          onReset={(row) => { setTrial(null); setEditing(false); onUpdate(row); }}
+          onClose={() => { setEditing(false); setTrial(null); }}
+        />
+      )}
 
       {p.error && <p className="mt-1.5 text-xs text-danger">{p.error}</p>}
       {v === "menunggu" && (
@@ -238,7 +280,8 @@ function SeriesRow({ p, onToggle, toggling }: { p: GramediaSeriesPreview; onTogg
       )}
       {v === "kosong" && (
         <p className="mt-1.5 text-xs text-ink-soft">
-          Tidak ada produk yang cocok dengan kata kunci "{p.keyword}". Nama seri di Gramedia mungkin berbeda.
+          Tidak ada produk yang cocok dengan kata kunci "{p.keyword}". Nama seri di Gramedia mungkin berbeda —
+          ubah lewat <span className="font-medium">Atur pencarian</span>.
         </p>
       )}
       {warnings.length > 0 && (
@@ -349,5 +392,126 @@ function MonitorSwitch({ on, busy, onClick, name }: { on: boolean; busy: boolean
         <span className={`absolute top-0.5 h-3 w-3 rounded-full bg-surface shadow transition-transform ${on ? "translate-x-3.5" : "translate-x-0.5"}`} />
       </span>
     </button>
+  );
+}
+
+/** Panel "Atur pencarian": kata kunci + lini judul, Coba (tanpa simpan), Kembalikan bawaan. */
+function SearchPanel({ p, guessed, onTrial, onReset, onClose }: {
+  p: GramediaSeriesPreview;
+  /** Tebakan lini dari hasil terakhir yang tampil (hasil Coba kalau ada). */
+  guessed: GramediaLine | null;
+  onTrial: (t: { row: GramediaSeriesPreview; keyword: string; line: GramediaLine | null }) => void;
+  onReset: (row: GramediaSeriesPreview) => void;
+  onClose: () => void;
+}) {
+  const [keyword, setKeyword] = useState(p.keyword);
+  const [line, setLine] = useState<GramediaLine | "auto">(p.line_override ?? "auto");
+  const [busy, setBusy] = useState<"try" | "reset" | null>(null);
+  const [error, setError] = useState("");
+  const id = `kw-${p.id}`;
+  const custom = p.custom_keyword || p.line_override !== null;
+
+  async function tryIt() {
+    if (!keyword.trim()) {
+      setError("Isi kata kunci dulu.");
+      return;
+    }
+    setBusy("try");
+    setError("");
+    try {
+      const l = line === "auto" ? null : line;
+      onTrial({ row: await gramediaTry(p.id, keyword, l), keyword, line: l });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function reset() {
+    setBusy("reset");
+    setError("");
+    try {
+      await gramediaSaveSearch(p.id, null, null);
+      onReset({
+        ...p, keyword: p.name, custom_keyword: false, line_override: null, guessed_line: null,
+        analysis: null, suggestion: null, error: null,
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-2 rounded-lg border border-line bg-sunken px-3 py-2.5 text-xs">
+      <div className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-2 items-center">
+        <label htmlFor={id} className="text-muted">Kata kunci</label>
+        <div className="flex items-center gap-2">
+          <input id={id} value={keyword} maxLength={100} aria-describedby={`${id}-err`}
+            onChange={(e) => { setKeyword(e.target.value); setError(""); }}
+            onKeyDown={(e) => e.key === "Enter" && tryIt()}
+            className="flex-1 min-w-0 h-8 bg-surface border border-line rounded-md px-2.5 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-accent" />
+          {p.original_title && p.original_title !== keyword && (
+            <button type="button" onClick={() => { setKeyword(p.original_title!); setError(""); }}
+              className="shrink-0 text-accent hover:underline" title={p.original_title}>
+              Pakai judul asli
+            </button>
+          )}
+        </div>
+        <label htmlFor={`${id}-line`} className="text-muted">Lini judul</label>
+        <select id={`${id}-line`} value={line} onChange={(e) => setLine(e.target.value as GramediaLine | "auto")}
+          className="h-8 bg-surface border border-line rounded-md px-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-accent">
+          <option value="auto">Otomatis{guessed ? ` — tertebak: ${LINE_SHORT[guessed]}` : ""}</option>
+          <option value="light_novel">Light Novel (judul berawalan "Light Novel")</option>
+          <option value="plain">Tanpa awalan</option>
+        </select>
+      </div>
+      <p id={`${id}-err`} aria-live="polite" className="mt-1.5 min-h-4 text-danger">{error}</p>
+      <div className="mt-1 flex items-center gap-2">
+        <button type="button" onClick={tryIt} disabled={busy !== null}
+          className="h-8 px-3.5 rounded-md border border-line-strong text-ink hover:bg-surface disabled:opacity-60">
+          {busy === "try" ? "Mencoba…" : "Coba"}
+        </button>
+        <span className="text-muted">Coba = cek sekarang tanpa menyimpan.</span>
+        <span className="flex-1" />
+        {custom && (
+          <button type="button" onClick={reset} disabled={busy !== null} className="text-muted hover:text-ink">
+            {busy === "reset" ? "Mengembalikan…" : "Kembalikan bawaan"}
+          </button>
+        )}
+        <button type="button" onClick={onClose} disabled={busy !== null} className="text-muted hover:text-ink">Tutup</button>
+      </div>
+    </div>
+  );
+}
+
+/** Tombol "Simpan" untuk hasil Coba. Pantau & alasan dilewati tetap milik baris tersimpan. */
+function SaveTrial({ saved, trial, onSaved }: {
+  saved: GramediaSeriesPreview;
+  trial: { row: GramediaSeriesPreview; keyword: string; line: GramediaLine | null };
+  onSaved: (row: GramediaSeriesPreview) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true);
+    setError("");
+    try {
+      await gramediaSaveSearch(saved.id, trial.keyword, trial.line);
+      onSaved({ ...trial.row, monitor: saved.monitor, skipped: saved.skipped });
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      {error && <span className="text-danger">{error}</span>}
+      <button type="button" onClick={save} disabled={busy}
+        className="h-7 px-3 rounded-md bg-surface border border-info-solid text-info font-medium hover:bg-sunken disabled:opacity-60">
+        {busy ? "Menyimpan…" : "Simpan"}
+      </button>
+    </>
   );
 }

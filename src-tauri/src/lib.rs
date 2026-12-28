@@ -59,6 +59,8 @@ pub fn run() {
             commands::get_series,
             commands::gramedia_preview,
             commands::gramedia_set_monitor,
+            commands::gramedia_try,
+            commands::gramedia_save_search,
             commands::get_tags,
             commands::get_tag_stats,
             commands::rename_tag,
