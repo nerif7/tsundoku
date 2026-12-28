@@ -602,16 +602,18 @@ Menggantikan sebagian **D14** untuk satu hal saja: mengetahui volume terbaru yan
 **Pengaman:**
 - Saran hanya **menaikkan** `latest_volume`, tidak pernah menurunkan; produk hilang ≠ belum terbit.
 - Tidak ada yang tersimpan tanpa klik user; "Abaikan" diingat per SKU.
-- Fitur **mati secara bawaan** sampai user menyalakan di pengaturan; ada tombol mati total.
-- Paling sering seminggu sekali, satu permintaan per seri yang **diikuti** (+ halaman berikut kalau `total_data` > 50), jeda ±1 detik, timeout 10 detik, User-Agent jujur; gagal = diam, coba minggu depan. Tidak pernah menahan pembukaan aplikasi.
-- Hanya seri `follow = 1` dan status bukan `tamat`.
+- **Tidak ada pengecekan otomatis** (keputusan user 2026-12-28): Gramedia hanya dihubungi saat user membuka "Pantau terbitan" dan klik "Mulai pengecekan" / "Cek ulang" / "Coba".
+- Satu permintaan per seri yang dicek (+ halaman berikut kalau `has_next`, maks. 5), jeda 1 detik, timeout 10 detik, User-Agent jujur; gagal di satu seri tidak menghentikan seri lain.
+- Hanya seri `follow = 1`, status bukan `tamat`, dan saklar **Pantau** menyala (bawaan menyala; `gramedia.off.<id>`).
+- **Tanpa riwayat & Batalkan** (keputusan user 2026-12-28): keputusan Simpan diambil saat itu dengan Rincian di depan mata; nilai bisa diubah di Edit seri, backup harian menyimpan nilai lama.
 
 **Tahap (branch `feat/pantau-terbitan`):**
 0. **Fixture**: `scripts/gramedia-fixtures.mjs` (dijalankan user di laptop) menyimpan jawaban mentah 12 seri + pencarian penulis Hyouka ke `src-tauri/tests/fixtures/gramedia/`. Semua tes berikutnya memakai data asli ini.
 1. **Penyaring murni** (`gramedia.rs`, tanpa jaringan & tanpa DB) + tes terhadap fixture: hasil tiap seri harus sama dengan tabel di atas (LN saja, Special Set digabung, spin-off/komik dibuang, Rascal = tanpa nomor). Tes negatif: komik tidak pernah lolos, nomor tidak pernah turun.
 2. **Pratinjau hanya-baca**: dialog "Pantau terbitan — pratinjau" (ambil langsung dari Gramedia, tampilkan per seri volume terbaca + produk dibuang & alasan + lini). Tidak menulis apa pun. User memeriksa hasil untuk semua seri.
-3. **Pengaturan per seri** (kata kunci, lini, mode otomatis/manual/mati) + daftar SKU dikenal. Tempat simpan diputuskan di tahap ini (usulan: tabel `settings`, kunci per id seri, tanpa migrasi schema).
-4. **Saran**: pengecekan mingguan → daftar saran di menu Data / Edit seri; Simpan / Abaikan; pemberitahuan judul baru untuk seri manual.
+3. **Pengaturan per seri** ✅: kata kunci (`gramedia.keyword.<id>`), lini judul (`gramedia.line.<id>`), saklar Pantau (`gramedia.off.<id>`) di tabel `settings`, tanpa migrasi; "Coba" tanpa simpan. Alat perbaikan, bukan wajib diisi.
+4. **Saran** ✅: Simpan / Abaikan di dialog Pantau terbitan (tanpa pengecekan mingguan); judul baru untuk seri tanpa nomor dengan SKU dikenal di `status.gramedia.known.<id>`.
+   - **4b** ✅: Simpan sekaligus memasukkan volume yang sudah terbit tapi belum ada ke **wishlist** (centang, bawaan menyala; satu transaksi). Notifikasi kecil **"N seri belum lengkap"** di header, dihitung dari koleksi tanpa internet; Abaikan per seri sampai "terbit s/d volume" naik, atau Berhenti mengikuti. Wishlist tidak dihitung sebagai "sudah punya".
 5. **Uji akhir & rilis** (v0.5.0): salinan DB asli, matikan jaringan, API mengembalikan error/HTML/JSON aneh → tidak ada yang berubah.
 
 **Selesai kalau:** 12 seri di pratinjau cocok dengan koleksi (tanpa satu pun komik/spin-off lolos), tidak ada jalur yang menulis data tanpa klik, dan aplikasi tetap normal saat Gramedia tidak bisa dihubungi.

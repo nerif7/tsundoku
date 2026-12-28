@@ -1,6 +1,6 @@
 import { kindLabel, seriesStatusLabel, type Book, type BookFormData } from "../types";
 import { useBookStore, findSeries } from "../store/bookStore";
-import { formatVolume } from "../lib/series";
+import { formatVolume, missingInfo } from "../lib/series";
 import { GenreChips } from "./TagInput";
 import { BookGridCard } from "./BookGridCard";
 import { nextVolumePreset, type SeriesGroup } from "./SeriesView";
@@ -24,6 +24,7 @@ interface Props {
 /** Grid khusus satu seri, dibuka dari tampilan Seri. */
 export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext, onEditSeries }: Props) {
   const filterStatus = useBookStore((s) => s.filterStatus);
+  const allSeriesBooks = useBookStore((s) => s.books);
   const info = findSeries(useBookStore((s) => s.series), name);
 
   const volumes = allBooks
@@ -58,8 +59,12 @@ export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext, onEdit
   const nextVol = Math.floor(last.volume ?? 0) + 1;
   const authors = [...new Set(volumes.map((b) => b.author).filter(Boolean))].join(", ");
   const publishers = [...new Set(volumes.map((b) => b.publisher).filter(Boolean))].join(", ");
-  const maxOwned = Math.max(...volumes.map((b) => b.volume ?? 0));
   const latest = info?.latest_volume ?? null;
+  // Dari semua buku seri (bukan hanya yang lolos filter tampilan); wishlist ≠ punya.
+  const missing = missingInfo(
+    allSeriesBooks.filter((b) => b.series?.toLowerCase() === name.toLowerCase()),
+    latest,
+  );
   const facts = [
     info?.kind ? kindLabel[info.kind] : null,
     info?.status && info.status !== "tidak_tahu" ? seriesStatusLabel[info.status] : null,
@@ -105,10 +110,11 @@ export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext, onEdit
         {info?.description && (
           <p className="text-sm text-ink-soft mt-3 whitespace-pre-line">{info.description}</p>
         )}
-        {latest != null && info?.follow !== false && latest > maxOwned && (
+        {missing && info?.follow !== false && (
           <p className="text-sm text-accent mt-3">
-            Belum punya: Vol. {formatVolume(Math.floor(maxOwned) + 1)}
-            {latest > Math.floor(maxOwned) + 1 ? `–${formatVolume(latest)}` : ""} sudah terbit.
+            Belum punya: Vol. {formatVolume(missing.from)}
+            {missing.to > missing.from ? `–${formatVolume(missing.to)}` : ""} sudah terbit
+            {missing.inWishlist > 0 ? ` (${missing.inWishlist} ada di wishlist)` : ""}.
           </p>
         )}
         {info?.notes && (

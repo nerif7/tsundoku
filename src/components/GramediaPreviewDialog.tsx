@@ -1,5 +1,9 @@
 import { useState } from "react";
 import {
+  cacheCover,
+  gramediaApplyLatest,
+  gramediaIgnore,
+  gramediaMarkKnown,
   gramediaPreview,
   gramediaSaveSearch,
   gramediaSetMonitor,
@@ -8,6 +12,7 @@ import {
   type GramediaItem,
   type GramediaReason,
   type GramediaSeriesPreview,
+  type WishItem,
 } from "../lib/dataApi";
 import { formatVolume } from "../lib/series";
 import { errorMessage, useBookStore } from "../store/bookStore";
@@ -48,23 +53,25 @@ export function volumeRanges(vols: number[]): string {
   return parts.join(", ");
 }
 
-type Verdict = "saran" | "gagal" | "cocok" | "manual" | "kosong" | "menunggu" | "dilewati";
+type Verdict = "saran" | "baru" | "gagal" | "cocok" | "manual" | "kosong" | "menunggu" | "dilewati";
 
 function verdict(p: GramediaSeriesPreview): Verdict {
   if (p.skipped) return "dilewati";
   if (!p.analysis && !p.error) return "menunggu";
   if (p.error) return "gagal";
   if (p.suggestion) return "saran";
+  if (p.new_titles.length > 0) return "baru";
   const a = p.analysis;
   if (!a || (a.volumes.length === 0 && a.unnumbered.length === 0)) return "kosong";
   if (a.volumes.length === 0) return "manual";
   return "cocok";
 }
 
-const ORDER: Verdict[] = ["saran", "gagal", "manual", "kosong", "menunggu", "cocok", "dilewati"];
+const ORDER: Verdict[] = ["saran", "baru", "gagal", "manual", "kosong", "menunggu", "cocok", "dilewati"];
 
 const BADGE: Record<Verdict, { text: (p: GramediaSeriesPreview) => string; cls: string }> = {
   saran: { text: (p) => `Saran: terbit s/d Vol. ${formatVolume(p.suggestion!.latest_volume)}`, cls: "bg-accent-soft text-accent" },
+  baru: { text: (p) => `Judul baru (${p.new_titles.length})`, cls: "bg-accent-soft text-accent" },
   gagal: { text: () => "Gagal dicek", cls: "bg-danger-soft text-danger" },
   manual: { text: () => "Tanpa nomor (pantau manual)", cls: "bg-warn-soft text-warn" },
   kosong: { text: () => "Tidak ditemukan", cls: "bg-warn-soft text-warn" },
@@ -80,6 +87,7 @@ const BADGE: Record<Verdict, { text: (p: GramediaSeriesPreview) => string; cls: 
  */
 export function GramediaPreviewDialog({ onClose }: Props) {
   const series = useBookStore((s) => s.series);
+  const reloadAll = useBookStore((s) => s.reloadAll);
   const [rows, setRows] = useState<GramediaSeriesPreview[] | null>(null);
   const [toggling, setToggling] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -129,13 +137,13 @@ export function GramediaPreviewDialog({ onClose }: Props) {
 
   return (
     <Dialog
-      title="Pantau terbitan — pratinjau"
+      title="Pantau terbitan"
       onClose={onClose}
       busy={busy}
       width="max-w-2xl"
       footer={
         <>
-          <p className="flex-1 text-xs text-muted">Hanya melihat. Tidak ada data koleksi yang diubah.</p>
+          <p className="flex-1 text-xs text-muted">Tidak ada yang berubah sebelum kamu klik Simpan di sebuah seri.</p>
           <button onClick={onClose} disabled={busy}
             className="h-9 px-4 rounded-lg border border-line text-sm text-ink hover:bg-sunken disabled:opacity-60">
             Tutup
@@ -156,6 +164,8 @@ export function GramediaPreviewDialog({ onClose }: Props) {
           <p>
             Komik, spin-off, dan seri saudara dibuang; Special Set dan bundel dihitung sebagai volume yang sama.
             Lihat bagian <span className="font-medium text-ink">Rincian</span> di tiap seri untuk memeriksa keputusannya.
+            Kalau ada saran, <span className="font-medium text-ink">Simpan</span> mengisi "terbit s/d volume" seri itu;
+            selain itu tidak ada yang diubah.
           </p>
           <p>
             Saklar <span className="font-medium text-ink">Pantau</span> di tiap seri langsung tersimpan: matikan untuk
@@ -181,13 +191,14 @@ export function GramediaPreviewDialog({ onClose }: Props) {
         <>
           <p className="text-sm text-ink-soft mb-3">
             {rows.length - count("dilewati")} seri dicek · <span className="text-accent font-medium">{count("saran")} saran</span>
+            {count("baru") > 0 && <> · <span className="text-accent font-medium">{count("baru")} judul baru</span></>}
             {count("gagal") > 0 && <> · <span className="text-danger">{count("gagal")} gagal</span></>}
             {count("manual") + count("kosong") > 0 && <> · {count("manual") + count("kosong")} perlu dilihat</>}
             {count("dilewati") > 0 && <> · {count("dilewati")} dilewati</>}
           </p>
           <ul className="space-y-2">
             {sorted.map((p) => (
-              <SeriesRow key={p.id} p={p} onToggle={() => toggle(p)} toggling={toggling === p.id}
+              <SeriesRow key={p.id} p={p} onToggle={() => toggle(p)} toggling={toggling === p.id} onSaved={reloadAll}
                 onUpdate={(row) => setRows((rs) => rs && rs.map((r) => (r.id === row.id ? row : r)))} />
             ))}
           </ul>
@@ -197,11 +208,13 @@ export function GramediaPreviewDialog({ onClose }: Props) {
   );
 }
 
-function SeriesRow({ p: saved, onToggle, toggling, onUpdate }: {
+function SeriesRow({ p: saved, onToggle, toggling, onUpdate, onSaved }: {
   p: GramediaSeriesPreview;
   onToggle: () => void;
   toggling: boolean;
   onUpdate: (row: GramediaSeriesPreview) => void;
+  /** Dipanggil setelah data koleksi berubah (muat ulang rak). */
+  onSaved: () => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   /** Hasil "Coba" yang belum disimpan; selama ada, baris menampilkan hasil ini. */
@@ -215,6 +228,10 @@ function SeriesRow({ p: saved, onToggle, toggling, onUpdate }: {
     ? [...a.volumes.flatMap((x) => x.items), ...(a.volumes.length === 0 ? a.unnumbered : [])].filter((i) => i.sku_warning)
     : [];
   const topOnlyVariant = a && a.volumes.length > 0 ? a.volumes[a.volumes.length - 1].only_variant : false;
+  // Gramedia lebih tinggi dari yang diketahui, tapi saran itu sudah diabaikan.
+  const top = a && a.volumes.length > 0 ? a.volumes[a.volumes.length - 1].volume : 0;
+  const knownTop = Math.max(p.latest_volume ?? 0, p.owned[p.owned.length - 1] ?? 0);
+  const ignoredNote = !p.suggestion && p.ignored_volume != null && top > knownTop && top <= p.ignored_volume;
 
   return (
     <li className="rounded-lg border border-line bg-surface px-3.5 py-2.5">
@@ -263,6 +280,7 @@ function SeriesRow({ p: saved, onToggle, toggling, onUpdate }: {
       )}
 
       {p.error && <p className="mt-1.5 text-xs text-danger">{p.error}</p>}
+      {p.saved_note && <p className="mt-1.5 text-xs text-success">{p.saved_note}</p>}
       {v === "menunggu" && (
         <p className="mt-1.5 text-xs text-ink-soft">Pantau dinyalakan. Seri ini ikut dicek saat kamu klik "Cek ulang".</p>
       )}
@@ -271,6 +289,17 @@ function SeriesRow({ p: saved, onToggle, toggling, onUpdate }: {
       )}
       {v === "saran" && topOnlyVariant && (
         <p className="mt-1.5 text-xs text-warn">Volume terbaru di Gramedia hanya ada sebagai Special Set / bundel.</p>
+      )}
+      {v === "saran" && !trial && <SuggestionActions p={saved} onUpdate={onUpdate} onSaved={onSaved} />}
+      {v === "baru" && !trial && <NewTitles p={saved} onUpdate={onUpdate} onSaved={onSaved} />}
+      {p.record_known.length > 0 && (
+        <p className="mt-1.5 text-xs text-ink-soft">
+          {p.record_known.length} judul yang ada sekarang dicatat sebagai sudah dikenal. Judul yang muncul setelah ini
+          akan ditampilkan sebagai "Judul baru".
+        </p>
+      )}
+      {ignoredNote && (
+        <p className="mt-1.5 text-xs text-muted">Saran sampai Vol. {formatVolume(p.ignored_volume!)} sudah diabaikan.</p>
       )}
       {v === "manual" && (
         <p className="mt-1.5 text-xs text-ink-soft">
@@ -513,5 +542,186 @@ function SaveTrial({ saved, trial, onSaved }: {
         {busy ? "Menyimpan…" : "Simpan"}
       </button>
     </>
+  );
+}
+
+/** Simpan / Abaikan untuk saran "terbit s/d Vol. N". */
+function SuggestionActions({ p, onUpdate, onSaved }: {
+  p: GramediaSeriesPreview;
+  onUpdate: (row: GramediaSeriesPreview) => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState<"save" | "ignore" | null>(null);
+  const [error, setError] = useState("");
+  const vol = p.suggestion!.latest_volume;
+  const books = useBookStore((s) => s.books);
+  const [toWishlist, setToWishlist] = useState(true);
+  // Volume di Gramedia sampai saran ini yang belum ada di koleksi (kepemilikan apa pun).
+  const have = new Set(
+    books.filter((b) => b.series?.toLowerCase() === p.name.toLowerCase()).map((b) => b.volume ?? -1),
+  );
+  const wish: WishItem[] = (p.analysis?.volumes ?? [])
+    .filter((v) => v.volume <= vol && !have.has(v.volume))
+    .map((v) => ({ volume: v.volume, title: v.items[0].title, cover_url: v.items[0].image || null }));
+
+  async function save() {
+    setBusy("save");
+    setError("");
+    try {
+      const ids = await gramediaApplyLatest(p.id, vol, p.latest_volume, [], toWishlist ? wish : []);
+      await onSaved();
+      ids.forEach((id) => cacheCover(id).catch(() => {}));
+      onUpdate({
+        ...p, latest_volume: vol, suggestion: null,
+        saved_note: `Tersimpan: terbit s/d Vol. ${formatVolume(vol)}${
+          ids.length > 0 ? `, ${ids.length} volume masuk wishlist` : ""
+        }. Rak sekarang menampilkan "Belum punya".`,
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(null);
+    }
+  }
+  async function ignore() {
+    setBusy("ignore");
+    setError("");
+    try {
+      await gramediaIgnore(p.id, vol);
+      onUpdate({ ...p, suggestion: null, ignored_volume: Math.max(vol, p.ignored_volume ?? 0) });
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+      <button type="button" onClick={save} disabled={busy !== null}
+        className="h-8 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-on-accent font-medium disabled:opacity-60">
+        {busy === "save" ? "Menyimpan…" : `Simpan: terbit s/d Vol. ${formatVolume(vol)}`}
+      </button>
+      <button type="button" onClick={ignore} disabled={busy !== null}
+        className="h-8 px-3 rounded-md border border-line text-ink hover:bg-sunken disabled:opacity-60">
+        {busy === "ignore" ? "Mengabaikan…" : "Abaikan"}
+      </button>
+      <span className="text-muted">Simpan mengisi "terbit s/d volume" seri ini, lalu "Belum punya" muncul di rak.</span>
+      {wish.length > 0 && (
+        <label className="basis-full flex items-center gap-2 text-ink-soft cursor-pointer select-none">
+          <input type="checkbox" checked={toWishlist} onChange={(e) => setToWishlist(e.target.checked)}
+            className="accent-accent" />
+          Tambahkan Vol. {wish.map((w) => formatVolume(w.volume)).join(", ")} ke wishlist
+        </label>
+      )}
+      <p aria-live="polite" className="basis-full text-danger empty:hidden">{error}</p>
+    </div>
+  );
+}
+
+/** Seri tanpa nomor: tiap judul baru → "volume berapa?" + Simpan / Abaikan. */
+function NewTitles({ p, onUpdate, onSaved }: {
+  p: GramediaSeriesPreview;
+  onUpdate: (row: GramediaSeriesPreview) => void;
+  onSaved: () => Promise<void>;
+}) {
+  const next = Math.floor(Math.max(p.latest_volume ?? 0, p.owned[p.owned.length - 1] ?? 0)) + 1;
+  const done = (skus: string[], latest?: number) =>
+    onUpdate({
+      ...p,
+      latest_volume: latest ?? p.latest_volume,
+      new_titles: p.new_titles.filter((t) => t.skus[0] !== skus[0]),
+      saved_note: latest != null
+        ? `Tersimpan: terbit s/d Vol. ${formatVolume(latest)}. Rak sekarang menampilkan "Belum punya".`
+        : p.saved_note,
+    });
+
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="text-xs text-ink-soft">
+        Judul di Gramedia tidak bernomor. Isi nomor volumenya kalau ini volume berikutnya, atau Abaikan
+        (mis. artbook atau spin-off).
+      </p>
+      {p.new_titles.map((t) => (
+        <NewTitleRow key={t.skus[0]} p={p} title={t} defaultVolume={next} onDone={done} onSaved={onSaved} />
+      ))}
+    </div>
+  );
+}
+
+function NewTitleRow({ p, title, defaultVolume, onDone, onSaved }: {
+  p: GramediaSeriesPreview;
+  title: { item: GramediaItem; skus: string[] };
+  defaultVolume: number;
+  onDone: (skus: string[], latest?: number) => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [vol, setVol] = useState(String(defaultVolume));
+  const [toWishlist, setToWishlist] = useState(true);
+  const books = useBookStore((s) => s.books);
+  const [busy, setBusy] = useState<"save" | "ignore" | null>(null);
+  const [error, setError] = useState("");
+  const id = `nt-${p.id}-${title.skus[0]}`;
+
+  async function save() {
+    const n = Number(vol.replace(",", "."));
+    if (!vol.trim() || !Number.isFinite(n) || n <= 0) {
+      setError("Isi nomor volume dulu.");
+      return;
+    }
+    setBusy("save");
+    setError("");
+    try {
+      const exists = books.some((b) => b.series?.toLowerCase() === p.name.toLowerCase() && b.volume === n);
+      const wish: WishItem[] = toWishlist && !exists
+        ? [{ volume: n, title: title.item.title, cover_url: title.item.image || null }]
+        : [];
+      const ids = await gramediaApplyLatest(p.id, n, p.latest_volume, title.skus, wish);
+      await onSaved();
+      ids.forEach((id) => cacheCover(id).catch(() => {}));
+      onDone(title.skus, n);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(null);
+    }
+  }
+  async function ignore() {
+    setBusy("ignore");
+    setError("");
+    try {
+      await gramediaMarkKnown(p.id, title.skus);
+      onDone(title.skus);
+    } catch (e) {
+      setError(errorMessage(e));
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="rounded-md border border-line bg-sunken px-3 py-2 text-xs">
+      <p className="text-ink">
+        "{title.item.title}"
+        {title.skus.length > 1 && <span className="ml-1.5 text-muted">(+ {title.skus.length - 1} versi lain)</span>}
+        {!title.item.in_stock && <span className="ml-1.5 text-muted">· stok habis</span>}
+      </p>
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+        <label htmlFor={id} className="text-muted">Volume berapa?</label>
+        <input id={id} value={vol} inputMode="decimal" aria-describedby={`${id}-err`}
+          onChange={(e) => { setVol(e.target.value); setError(""); }}
+          className="w-16 h-8 bg-surface border border-line rounded-md px-2 text-xs text-ink focus:outline-none focus:ring-2 focus:ring-accent" />
+        <button type="button" onClick={save} disabled={busy !== null}
+          className="h-8 px-3.5 rounded-md bg-accent hover:bg-accent-hover text-on-accent font-medium disabled:opacity-60">
+          {busy === "save" ? "Menyimpan…" : "Simpan"}
+        </button>
+        <button type="button" onClick={ignore} disabled={busy !== null}
+          className="h-8 px-3 rounded-md border border-line text-ink hover:bg-surface disabled:opacity-60">
+          {busy === "ignore" ? "Mengabaikan…" : "Abaikan"}
+        </button>
+        <label className="flex items-center gap-1.5 text-ink-soft cursor-pointer select-none">
+          <input type="checkbox" checked={toWishlist} onChange={(e) => setToWishlist(e.target.checked)}
+            className="accent-accent" />
+          Tambahkan ke wishlist
+        </label>
+      </div>
+      <p id={`${id}-err`} aria-live="polite" className="mt-1 text-danger empty:hidden">{error}</p>
+    </div>
   );
 }

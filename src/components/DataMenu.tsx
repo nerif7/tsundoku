@@ -195,8 +195,8 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
           action: async () => setDialog("genres"),
         },
         {
-          label: "Pantau terbitan (pratinjau)…",
-          hint: "Cek volume terbaru seri yang diikuti di Gramedia. Hanya melihat, tidak mengubah data",
+          label: "Pantau terbitan…",
+          hint: "Cek volume terbaru seri yang diikuti di Gramedia. Data berubah hanya kalau kamu klik Simpan",
           action: async () => setDialog("gramedia"),
         },
         {

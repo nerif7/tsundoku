@@ -44,6 +44,9 @@ pub struct Product {
     pub author: String,
     #[serde(default)]
     pub in_stock: bool,
+    /// Alamat gambar sampul di Gramedia (dipakai untuk entri wishlist).
+    #[serde(default)]
+    pub image: String,
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -237,6 +240,7 @@ pub struct Item {
     pub sku: String,
     pub url: String,
     pub in_stock: bool,
+    pub image: String,
     /// Special Set / + Merchandise / bundel.
     pub variant: bool,
     /// Lini dari SKU berbeda dengan keputusan dari judul (perlu dilihat user).
@@ -342,6 +346,7 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
             sku: p.sku.clone(),
             url: p.url.clone(),
             in_stock: p.in_stock,
+            image: p.image.clone(),
             variant,
             sku_warning,
         };
@@ -454,6 +459,10 @@ pub struct SeriesInput {
     pub keyword: Option<String>,
     /// Lini judul pilihan user (tahap 3); `None` = tebak otomatis.
     pub line: Option<Line>,
+    /// Saran sampai volume ini sudah diabaikan (tahap 4).
+    pub ignored_volume: Option<f64>,
+    /// SKU yang sudah dikenal untuk seri tanpa nomor; `None` = belum pernah dicatat.
+    pub known: Option<Vec<String>>,
 }
 
 /// Hasil pratinjau satu seri. Hanya dibaca; tidak ada yang disimpan.
@@ -469,6 +478,13 @@ pub struct SeriesPreview {
     /// Hasil tebakan lini dari produk yang ditemukan (ditampilkan di "Otomatis — tertebak: …").
     pub guessed_line: Option<Line>,
     pub original_title: Option<String>,
+    /// Saran sampai volume ini sudah diabaikan (saran ≤ nilai ini tidak ditampilkan).
+    pub ignored_volume: Option<f64>,
+    /// Seri tanpa nomor: produk baru yang belum dikenal ("judul baru — volume berapa?").
+    pub new_titles: Vec<NewTitle>,
+    /// Seri tanpa nomor yang baru pertama kali dicek: SKU yang perlu dicatat sebagai dikenal
+    /// (dicatat oleh command, tanpa pemberitahuan).
+    pub record_known: Vec<String>,
     /// Kenapa seri tidak dicek (tidak diikuti / tamat / pantau dimatikan); `None` = dicek.
     pub skipped: Option<String>,
     /// Saklar "Pantau di Gramedia" untuk seri ini.
@@ -586,12 +602,262 @@ pub fn save_search(
     prune_orphans(conn)
 }
 
+fn ignore_key(series_id: i64) -> String {
+    format!("gramedia.ignore.{series_id}")
+}
+
+/// SKU dikenal (seri tanpa nomor). Berawalan `status.` = tidak ikut sidik jari backup,
+/// jadi mencatatnya tidak memicu pengingat backup.
+fn known_key(series_id: i64) -> String {
+    format!("status.gramedia.known.{series_id}")
+}
+
+fn read_known(conn: &Connection, series_id: i64) -> Result<Option<Vec<String>>, String> {
+    Ok(crate::db::get_setting(conn, &known_key(series_id))?
+        .and_then(|v| serde_json::from_str::<Vec<String>>(&v).ok()))
+}
+
+/// Tambahkan SKU ke daftar dikenal (untuk Abaikan / Simpan judul baru, dan pencatatan pertama).
+pub fn mark_known(conn: &Connection, series_id: i64, skus: &[String]) -> Result<(), String> {
+    series_name(conn, series_id)?;
+    let mut list = read_known(conn, series_id)?.unwrap_or_default();
+    for sku in skus.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        if !list.iter().any(|k| k == sku) {
+            list.push(sku.to_string());
+        }
+    }
+    crate::db::set_setting(
+        conn,
+        &known_key(series_id),
+        &serde_json::to_string(&list).unwrap(),
+    )
+}
+
+/// Abaikan saran sampai volume ini; saran baru muncul lagi kalau Gramedia lebih tinggi.
+pub fn ignore_suggestion(conn: &Connection, series_id: i64, volume: f64) -> Result<(), String> {
+    series_name(conn, series_id)?;
+    if !volume.is_finite() || volume <= 0.0 {
+        return Err("Nomor volume tidak sah.".into());
+    }
+    let prev: f64 = crate::db::get_setting(conn, &ignore_key(series_id))?
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0.0);
+    crate::db::set_setting(conn, &ignore_key(series_id), &volume.max(prev).to_string())?;
+    prune_orphans(conn)
+}
+
+/// Simpan saran: isi "terbit s/d volume" satu seri. Satu-satunya jalur tahap ini yang
+/// mengubah data koleksi, jadi aturannya ketat:
+/// - hanya kolom `latest_volume` (+ `updated_at`) yang berubah;
+/// - `expected` harus sama dengan nilai sekarang (tidak menimpa perubahan sejak pengecekan);
+/// - nilai baru harus lebih tinggi dari nilai sekarang dan dari volume tertinggi di rak.
+pub fn apply_latest(
+    conn: &Connection,
+    series_id: i64,
+    volume: f64,
+    expected: Option<f64>,
+) -> Result<(), String> {
+    if !volume.is_finite() || volume <= 0.0 || volume >= 1000.0 {
+        return Err("Nomor volume tidak sah.".into());
+    }
+    let current: Option<f64> = conn
+        .query_row(
+            "SELECT latest_volume FROM series WHERE id = ?1",
+            [series_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => "Seri tidak ditemukan.".to_string(),
+            e => e.to_string(),
+        })?;
+    if current != expected {
+        return Err(
+            "\"Terbit s/d volume\" seri ini sudah berubah sejak pengecekan. Klik Cek ulang dulu."
+                .into(),
+        );
+    }
+    let owned_max: Option<f64> = conn
+        .query_row(
+            "SELECT MAX(volume) FROM books
+             WHERE series_id = ?1 AND ownership IN ('owned', 'loaned')",
+            [series_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    let known = current.unwrap_or(0.0).max(owned_max.unwrap_or(0.0));
+    if volume <= known {
+        return Err(format!(
+            "Vol. {volume} tidak lebih tinggi dari yang sudah ada (Vol. {known}). Tidak ada yang diubah."
+        ));
+    }
+    conn.execute(
+        "UPDATE series SET latest_volume = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+        rusqlite::params![volume, series_id],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Satu volume yang dimasukkan ke wishlist saat menyimpan saran.
+#[derive(Debug, Clone, Deserialize)]
+pub struct WishItem {
+    pub volume: f64,
+    /// Judul produk Gramedia (versi biasa).
+    pub title: String,
+    /// Sampul dari Gramedia; hanya https yang dipakai.
+    #[serde(default)]
+    pub cover_url: Option<String>,
+}
+
+/// Masukkan volume yang belum ada ke wishlist seri ini. Volume yang sudah ada di koleksi
+/// (kepemilikan apa pun) dilewati, jadi tidak pernah dobel. Penulis, penerbit, dan bahasa
+/// mengikuti buku lain di seri yang sama (data penulis Gramedia kadang bercampur ilustrator);
+/// jenis & genre mengikuti seri. Mengembalikan ID buku yang dibuat.
+pub fn add_wishlist(
+    conn: &Connection,
+    series_id: i64,
+    items: &[WishItem],
+) -> Result<Vec<i64>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let name = series_name(conn, series_id)?;
+    let mut existing: Vec<f64> = {
+        let mut st = conn
+            .prepare("SELECT volume FROM books WHERE series_id = ?1 AND volume IS NOT NULL")
+            .map_err(e)?;
+        let rows = st
+            .query_map([series_id], |r| r.get::<_, f64>(0))
+            .map_err(e)?;
+        rows.collect::<Result<_, _>>().map_err(e)?
+    };
+    let (author, publisher, language): (Option<String>, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT author, publisher, language FROM books WHERE series_id = ?1
+             ORDER BY (author IS NULL), volume DESC LIMIT 1",
+            [series_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap_or((None, None, None));
+    let mut ids = Vec::new();
+    for it in items {
+        if !it.volume.is_finite() || it.volume <= 0.0 || it.volume >= 1000.0 {
+            return Err("Nomor volume wishlist tidak sah.".into());
+        }
+        if existing.contains(&it.volume) {
+            continue;
+        }
+        let title = it.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() || title.chars().count() > 300 {
+            return Err("Judul wishlist tidak sah.".into());
+        }
+        let cover_url = it
+            .cover_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| u.starts_with("https://") && u.len() <= 2000)
+            .map(str::to_string);
+        let book = crate::models::Book {
+            id: None,
+            isbn: None,
+            title,
+            author: author.clone(),
+            publisher: publisher.clone(),
+            year: None,
+            pages: None,
+            genre: None,
+            cover_url,
+            description: None,
+            status: "unread".into(),
+            rating: None,
+            notes: None,
+            series: Some(name.clone()),
+            volume: Some(it.volume),
+            created_at: None,
+            updated_at: None,
+            kind: None,
+            language: language.clone(),
+            ownership: Some("wishlist".into()),
+            loaned_to: None,
+            cover_file: None,
+        };
+        ids.push(crate::commands::save_book(conn, &book, None)?);
+        existing.push(it.volume);
+    }
+    Ok(ids)
+}
+
+/// Simpan saran lengkap dalam **satu transaksi**: "terbit s/d volume", entri wishlist, dan
+/// SKU dikenal. Gagal di langkah mana pun = tidak ada yang berubah.
+pub fn apply_suggestion(
+    conn: &Connection,
+    series_id: i64,
+    volume: f64,
+    expected: Option<f64>,
+    skus: &[String],
+    wishlist: &[WishItem],
+) -> Result<Vec<i64>, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    apply_latest(&tx, series_id, volume, expected)?;
+    if wishlist.iter().any(|w| w.volume > volume) {
+        return Err("Volume wishlist melebihi \"terbit s/d volume\" yang disimpan.".into());
+    }
+    let ids = add_wishlist(&tx, series_id, wishlist)?;
+    if !skus.is_empty() {
+        mark_known(&tx, series_id, skus)?;
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(ids)
+}
+
+/// Catat SKU seri tanpa nomor yang baru pertama kali dicek (hasil `preview_with`).
+pub fn persist_first_records(conn: &Connection, previews: &[SeriesPreview]) -> Result<(), String> {
+    for p in previews.iter().filter(|p| !p.record_known.is_empty()) {
+        mark_known(conn, p.id, &p.record_known)?;
+    }
+    Ok(())
+}
+
+/// Notifikasi "belum lengkap": seri diabaikan sampai "terbit s/d volume" naik melewati nilai ini.
+fn incomplete_key(series_id: i64) -> String {
+    format!("koleksi.abaikan_belum_lengkap.{series_id}")
+}
+
+/// Abaikan seri di notifikasi "belum lengkap" sampai ada volume baru (`upto` = terbit s/d saat ini).
+pub fn dismiss_incomplete(conn: &Connection, series_id: i64, upto: f64) -> Result<(), String> {
+    series_name(conn, series_id)?;
+    if !upto.is_finite() || upto <= 0.0 {
+        return Err("Nomor volume tidak sah.".into());
+    }
+    crate::db::set_setting(conn, &incomplete_key(series_id), &upto.to_string())?;
+    prune_orphans(conn)
+}
+
+/// `(id seri, abaikan sampai volume)` untuk semua seri yang diabaikan di notifikasi.
+pub fn incomplete_dismissed(conn: &Connection) -> Result<Vec<(i64, f64)>, String> {
+    let mut st = conn
+        .prepare("SELECT key, value FROM settings WHERE key LIKE 'koleksi.abaikan_belum_lengkap.%'")
+        .map_err(|e| e.to_string())?;
+    let rows = st
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (k, v) = row.map_err(|e| e.to_string())?;
+        if let (Some(id), Ok(upto)) = (k.rsplit('.').next().and_then(|x| x.parse().ok()), v.parse())
+        {
+            out.push((id, upto));
+        }
+    }
+    Ok(out)
+}
+
 /// Hapus pengaturan `gramedia.*` milik seri yang sudah tidak ada (mis. terhapus otomatis
 /// saat buku terakhirnya dihapus). Dipanggil saat pengaturan disimpan, bukan saat pratinjau.
 fn prune_orphans(conn: &Connection) -> Result<(), String> {
     conn.execute(
         "DELETE FROM settings
-         WHERE (key LIKE 'gramedia.off.%' OR key LIKE 'gramedia.keyword.%' OR key LIKE 'gramedia.line.%')
+         WHERE (key LIKE 'gramedia.off.%' OR key LIKE 'gramedia.keyword.%' OR key LIKE 'gramedia.line.%'
+                OR key LIKE 'gramedia.ignore.%' OR key LIKE 'status.gramedia.known.%'
+                OR key LIKE 'koleksi.abaikan_belum_lengkap.%')
            AND CAST(substr(key, length(rtrim(key, '0123456789')) + 1) AS INTEGER)
                NOT IN (SELECT id FROM series)",
         [],
@@ -618,6 +884,8 @@ pub fn inputs(conn: &Connection) -> Result<Vec<SeriesInput>, String> {
                 original_title: s.original_title,
                 keyword: None,
                 line: None,
+                ignored_volume: None,
+                known: None,
             })
         })
         .collect();
@@ -627,6 +895,9 @@ pub fn inputs(conn: &Connection) -> Result<Vec<SeriesInput>, String> {
         s.line = crate::db::get_setting(conn, &line_key(s.id))?
             .as_deref()
             .and_then(line_from_str);
+        s.ignored_volume =
+            crate::db::get_setting(conn, &ignore_key(s.id))?.and_then(|v| v.parse().ok());
+        s.known = read_known(conn, s.id)?;
     }
     let mut stmt = conn
         .prepare(
@@ -703,6 +974,9 @@ pub fn preview_with(
             line_override: s.line,
             guessed_line: None,
             original_title: s.original_title.clone(),
+            ignored_volume: s.ignored_volume,
+            new_titles: vec![],
+            record_known: vec![],
             skipped: skip_reason(&s).map(str::to_string),
             monitor: s.monitor,
             owned: s.owned.clone(),
@@ -722,7 +996,18 @@ pub fn preview_with(
                     // Tanpa produk tidak ada yang bisa ditebak.
                     p.guessed_line = (!products.is_empty()).then_some(guessed);
                     let a = analyze(&products, &keyword, s.line.unwrap_or(guessed));
-                    p.suggestion = suggest(&a, s.latest_volume, owned_max);
+                    p.suggestion = suggest(&a, s.latest_volume, owned_max)
+                        .filter(|sg| sg.latest_volume > s.ignored_volume.unwrap_or(0.0));
+                    if a.volumes.is_empty() && !a.unnumbered.is_empty() {
+                        // Seri tanpa nomor: pertama kali = catat diam-diam; berikutnya = judul baru.
+                        match &s.known {
+                            None => {
+                                p.record_known =
+                                    a.unnumbered.iter().map(|i| i.sku.clone()).collect()
+                            }
+                            Some(known) => p.new_titles = new_titles(&a.unnumbered, known),
+                        }
+                    }
                     p.analysis = Some(a);
                 }
                 Err(err) => p.error = Some(err),
@@ -731,6 +1016,44 @@ pub fn preview_with(
         out.push(p);
     }
     out
+}
+
+/// Judul baru (seri tanpa nomor) + semua SKU yang ikut ditandai dikenal saat Simpan/Abaikan
+/// (versi biasa + Special Set/bundel dengan judul dasar yang sama).
+#[derive(Debug, Clone, Serialize)]
+pub struct NewTitle {
+    pub item: Item,
+    pub skus: Vec<String>,
+}
+
+/// Produk tanpa nomor yang belum dikenal, dikelompokkan per judul dasar supaya satu volume
+/// (versi biasa + Special Set) muncul sekali. Versi biasa diutamakan sebagai wakil.
+fn new_titles(unnumbered: &[Item], known: &[String]) -> Vec<NewTitle> {
+    let base = |i: &Item| {
+        let n = normalize(&i.title);
+        match variant_re().find(&n) {
+            Some(m) => n[..m.start()].trim_end_matches([' ', '-', '+']).to_string(),
+            None => n,
+        }
+    };
+    let mut groups: Vec<(String, Vec<&Item>)> = Vec::new();
+    for i in unnumbered.iter().filter(|i| !known.contains(&i.sku)) {
+        let b = base(i);
+        match groups.iter_mut().find(|(k, _)| *k == b) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((b, vec![i])),
+        }
+    }
+    groups
+        .into_iter()
+        .map(|(_, mut v)| {
+            v.sort_by_key(|i| i.variant);
+            NewTitle {
+                item: v[0].clone(),
+                skus: v.iter().map(|i| i.sku.clone()).collect(),
+            }
+        })
+        .collect()
 }
 
 /// Pratinjau sungguhan: satu permintaan per seri yang dicek, jeda 1 detik, batas waktu 10 detik.
@@ -759,6 +1082,10 @@ pub fn trial_input(
     s.monitor = true;
     s.follow = true;
     s.status = None;
+    // Coba tidak mencatat apa pun: anggap SKU sudah dikenal supaya tidak ada pencatatan pertama.
+    if s.known.is_none() {
+        s.known = Some(vec![]);
+    }
     Ok(s)
 }
 
@@ -1010,6 +1337,7 @@ mod tests {
             url: String::new(),
             author: String::new(),
             in_stock: true,
+            image: String::new(),
         };
         // Hanya judul tanpa nomor: tetap kandidat, tidak ditebak.
         let a = analyze(&[p("Hyouka", "1")], "Hyouka", Line::Plain);
@@ -1241,6 +1569,8 @@ mod tests {
             original_title: None,
             keyword: None,
             line: None,
+            ignored_volume: None,
+            known: None,
         }
     }
 
@@ -1642,6 +1972,330 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // ---- tahap 4: simpan / abaikan saran, judul baru ----
+
+    fn db_with(series: &str, vols: &[(f64, &str)]) -> (Connection, std::path::PathBuf, i64) {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        // Nomor urut: dua tes boleh memakai nama seri yang sama dan berjalan paralel.
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "tsundoku_gramedia_t4_{}_{}_{n}",
+            series.replace(' ', "_"),
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init_db(&dir.join("books.db")).unwrap();
+        for (v, own) in vols {
+            let mut b = test_book(
+                &format!("{series} {v}"),
+                None,
+                "unread",
+                Some(series),
+                Some(*v),
+            );
+            b.ownership = Some((*own).into());
+            save_book(&conn, &b, None).unwrap();
+        }
+        let id = inputs(&conn).unwrap()[0].id;
+        (conn, dir, id)
+    }
+
+    fn series_row(conn: &Connection, id: i64) -> crate::models::SeriesInfo {
+        crate::data::all_series(conn)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.id == Some(id))
+            .unwrap()
+    }
+
+    #[test]
+    fn simpan_saran_hanya_mengubah_terbit_sd_volume() {
+        let (conn, dir, id) = db_with(
+            "Eighty Six",
+            &[(1.0, "owned"), (2.0, "owned"), (3.0, "wishlist")],
+        );
+        let before = series_row(&conn, id);
+        let books_before = crate::data::all_books(&conn).unwrap();
+        apply_latest(&conn, id, 7.0, None).unwrap();
+        let after = series_row(&conn, id);
+        assert_eq!(after.latest_volume, Some(7.0));
+        assert_eq!(
+            crate::models::SeriesInfo {
+                latest_volume: before.latest_volume,
+                ..after.clone()
+            },
+            before,
+            "kolom lain tidak berubah"
+        );
+        let dump = |b: Vec<crate::models::Book>| serde_json::to_string(&b).unwrap();
+        assert_eq!(
+            dump(crate::data::all_books(&conn).unwrap()),
+            dump(books_before),
+            "buku tidak tersentuh"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn simpan_saran_ditolak_kalau_turun_sama_basi_atau_tidak_sah() {
+        let (conn, dir, id) = db_with("Gimai Seikatsu", &[(1.0, "owned"), (4.0, "loaned")]);
+        assert!(
+            apply_latest(&conn, id, 4.0, None).is_err(),
+            "tidak lebih tinggi dari rak"
+        );
+        assert!(apply_latest(&conn, id, 3.0, None).is_err());
+        apply_latest(&conn, id, 6.0, None).unwrap();
+        // Pengecekan lama masih mengira nilainya kosong → ditolak, tidak menimpa.
+        let err = apply_latest(&conn, id, 8.0, None).unwrap_err();
+        assert!(err.contains("sudah berubah"), "{err}");
+        assert!(
+            apply_latest(&conn, id, 6.0, Some(6.0)).is_err(),
+            "sama = ditolak"
+        );
+        assert!(
+            apply_latest(&conn, id, 5.0, Some(6.0)).is_err(),
+            "turun = ditolak"
+        );
+        for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0, 1000.0] {
+            assert!(apply_latest(&conn, id, bad, Some(6.0)).is_err(), "{bad}");
+        }
+        assert!(apply_latest(&conn, 9999, 9.0, None).is_err());
+        assert_eq!(
+            series_row(&conn, id).latest_volume,
+            Some(6.0),
+            "semua penolakan tidak mengubah apa pun"
+        );
+        apply_latest(&conn, id, 7.0, Some(6.0)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn abaikan_saran_sampai_volume_itu_saja() {
+        let (conn, dir, id) = db_with(
+            "Eighty Six",
+            &[
+                (1.0, "owned"),
+                (2.0, "owned"),
+                (3.0, "owned"),
+                (4.0, "owned"),
+                (5.0, "owned"),
+            ],
+        );
+        let run_once = |conn: &Connection| {
+            let mut s = inputs(conn).unwrap().remove(0);
+            s.name = "Eighty Six".into();
+            preview_with(vec![s], &mut fixture_fetch, &mut || {}).remove(0)
+        };
+        assert_eq!(run_once(&conn).suggestion.unwrap().latest_volume, 6.0);
+        ignore_suggestion(&conn, id, 6.0).unwrap();
+        let p = run_once(&conn);
+        assert!(p.suggestion.is_none(), "Vol. 6 diabaikan");
+        assert_eq!(p.ignored_volume, Some(6.0));
+        // Abaikan nilai lebih rendah tidak menurunkan batas.
+        ignore_suggestion(&conn, id, 2.0).unwrap();
+        assert_eq!(inputs(&conn).unwrap()[0].ignored_volume, Some(6.0));
+        // Gramedia kelak punya Vol. 7 → saran muncul lagi.
+        let mut s = inputs(&conn).unwrap().remove(0);
+        let mut fetch = |q: &str, pg: u32| -> Result<String, String> {
+            let mut v: serde_json::Value = serde_json::from_str(&fixture_fetch(q, pg)?).unwrap();
+            v["results"]
+                .as_array_mut()
+                .unwrap()
+                .push(serde_json::json!({
+                    "title": "Eighty Six Ep. 7 : Mist", "sku": "532790001", "in_stock": true
+                }));
+            Ok(v.to_string())
+        };
+        s.name = "Eighty Six".into();
+        let p = preview_with(vec![s], &mut fetch, &mut || {}).remove(0);
+        assert_eq!(p.suggestion.unwrap().latest_volume, 7.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn seri_tanpa_nomor_dicatat_dulu_lalu_judul_baru() {
+        let (conn, dir, id) = db_with("Rascal Does Not Dream", &[(1.0, "owned")]);
+        // Pengecekan pertama: dicatat diam-diam, tanpa judul baru.
+        let s = inputs(&conn).unwrap().remove(0);
+        let out = preview_with(vec![s], &mut fixture_fetch, &mut || {});
+        assert!(out[0].new_titles.is_empty());
+        assert_eq!(out[0].record_known.len(), 2, "LN + Special Set-nya");
+        persist_first_records(&conn, &out).unwrap();
+        assert_eq!(inputs(&conn).unwrap()[0].known.as_ref().unwrap().len(), 2);
+
+        // Pengecekan berikutnya, Gramedia punya volume baru (+ Special Set-nya).
+        let mut fetch = |q: &str, pg: u32| -> Result<String, String> {
+            let mut v: serde_json::Value = serde_json::from_str(&fixture_fetch(q, pg)?).unwrap();
+            let r = v["results"].as_array_mut().unwrap();
+            r.push(serde_json::json!({"title": "Light Novel: Rascal Does Not Dream of Petite Devil Kohai", "sku": "512702001", "in_stock": true}));
+            r.push(serde_json::json!({"title": "Light Novel: Rascal Does Not Dream of Petite Devil Kohai - Special Set", "sku": "512702002", "in_stock": true}));
+            Ok(v.to_string())
+        };
+        let s = inputs(&conn).unwrap().remove(0);
+        let p = preview_with(vec![s], &mut fetch, &mut || {}).remove(0);
+        assert!(p.record_known.is_empty());
+        assert_eq!(
+            p.new_titles.len(),
+            1,
+            "Special Set tidak dobel dengan versi biasanya"
+        );
+        assert!(p.new_titles[0].item.title.contains("Petite Devil Kohai"));
+        assert!(!p.new_titles[0].item.variant, "versi biasa yang mewakili");
+        assert_eq!(
+            p.new_titles[0].skus,
+            vec!["512702001".to_string(), "512702002".to_string()]
+        );
+        assert!(
+            p.suggestion.is_none(),
+            "seri tanpa nomor tidak pernah memberi saran angka"
+        );
+
+        // Simpan dengan nomor dari user + tandai dikenal → tidak muncul lagi.
+        apply_latest(&conn, id, 2.0, None).unwrap();
+        mark_known(&conn, id, &p.new_titles[0].skus).unwrap();
+        let s = inputs(&conn).unwrap().remove(0);
+        let p = preview_with(vec![s], &mut fetch, &mut || {}).remove(0);
+        assert!(p.new_titles.is_empty());
+        assert_eq!(series_row(&conn, id).latest_volume, Some(2.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn coba_tidak_mencatat_sku_dikenal() {
+        let s = input(1, "Rascal Does Not Dream", &[1.0], None);
+        let t = trial_input(s, "Rascal Does Not Dream", None).unwrap();
+        let p = preview_with(vec![t], &mut fixture_fetch, &mut || {}).remove(0);
+        assert!(p.record_known.is_empty());
+    }
+
+    // ---- tahap 4b: wishlist saat Simpan, notifikasi belum lengkap ----
+
+    fn wish(v: f64, t: &str) -> WishItem {
+        WishItem {
+            volume: v,
+            title: t.into(),
+            cover_url: Some("https://cdn.gramedia.com/x.jpg".into()),
+        }
+    }
+
+    #[test]
+    fn simpan_dengan_wishlist_satu_transaksi_tanpa_dobel() {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        let (conn, dir, id) = db_with(
+            "The Eminence in Shadow",
+            &[
+                (1.0, "owned"),
+                (2.0, "owned"),
+                (3.0, "owned"),
+                (4.0, "owned"),
+                (5.0, "owned"),
+            ],
+        );
+        // Penulis/penerbit seri diambil dari buku yang ada.
+        let mut b = test_book(
+            "The Eminence in Shadow 5b",
+            None,
+            "unread",
+            Some("The Eminence in Shadow"),
+            Some(5.5),
+        );
+        b.author = Some("Daisuke Aizawa".into());
+        b.publisher = Some("Phoenix Gramedia Indonesia".into());
+        save_book(&conn, &b, None).unwrap();
+        // Vol. 7 sudah ada di wishlist → dilewati.
+        let mut w7 = test_book(
+            "Eminence 7 lama",
+            None,
+            "unread",
+            Some("The Eminence in Shadow"),
+            Some(7.0),
+        );
+        w7.ownership = Some("wishlist".into());
+        save_book(&conn, &w7, None).unwrap();
+
+        let ids = apply_suggestion(
+            &conn,
+            id,
+            7.0,
+            None,
+            &[],
+            &[
+                wish(6.0, "Light Novel The Eminence in Shadow 6"),
+                wish(7.0, "Light Novel The Eminence in Shadow 7"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(ids.len(), 1, "Vol. 7 sudah ada, tidak dobel");
+        assert_eq!(series_row(&conn, id).latest_volume, Some(7.0));
+        let books = crate::data::all_books(&conn).unwrap();
+        let v6 = books.iter().find(|b| b.volume == Some(6.0)).unwrap();
+        assert_eq!(v6.ownership.as_deref(), Some("wishlist"));
+        assert_eq!(v6.series.as_deref(), Some("The Eminence in Shadow"));
+        assert_eq!(v6.author.as_deref(), Some("Daisuke Aizawa"));
+        assert_eq!(v6.publisher.as_deref(), Some("Phoenix Gramedia Indonesia"));
+        assert_eq!(
+            v6.cover_url.as_deref(),
+            Some("https://cdn.gramedia.com/x.jpg")
+        );
+        assert_eq!(books.iter().filter(|b| b.volume == Some(7.0)).count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn simpan_gagal_berarti_tidak_ada_yang_berubah() {
+        let (conn, dir, id) = db_with("Gimai Seikatsu", &[(1.0, "owned"), (2.0, "owned")]);
+        let n = crate::data::all_books(&conn).unwrap().len();
+        // Judul kosong di item kedua → gagal setelah latest_volume dan item pertama ditulis.
+        let err = apply_suggestion(
+            &conn,
+            id,
+            4.0,
+            None,
+            &[],
+            &[wish(3.0, "Gimai 3"), wish(4.0, "  ")],
+        );
+        assert!(err.is_err());
+        assert_eq!(
+            series_row(&conn, id).latest_volume,
+            None,
+            "latest_volume ikut dibatalkan"
+        );
+        assert_eq!(
+            crate::data::all_books(&conn).unwrap().len(),
+            n,
+            "tidak ada wishlist tersisa"
+        );
+        // Wishlist melebihi nilai yang disimpan ditolak.
+        assert!(apply_suggestion(&conn, id, 3.0, None, &[], &[wish(4.0, "Gimai 4")]).is_err());
+        assert_eq!(series_row(&conn, id).latest_volume, None);
+        // Sampul bukan https diabaikan, buku tetap dibuat.
+        let mut w = wish(3.0, "Gimai 3");
+        w.cover_url = Some("http://contoh/x.jpg".into());
+        apply_suggestion(&conn, id, 3.0, None, &[], &[w]).unwrap();
+        let v3 = crate::data::all_books(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|b| b.volume == Some(3.0))
+            .unwrap();
+        assert_eq!(v3.cover_url, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn notifikasi_belum_lengkap_diabaikan_per_seri() {
+        let (conn, dir, id) = db_with("Eighty Six", &[(1.0, "owned")]);
+        assert!(incomplete_dismissed(&conn).unwrap().is_empty());
+        dismiss_incomplete(&conn, id, 6.0).unwrap();
+        assert_eq!(incomplete_dismissed(&conn).unwrap(), vec![(id, 6.0)]);
+        assert!(dismiss_incomplete(&conn, 9999, 6.0).is_err());
+        assert!(dismiss_incomplete(&conn, id, f64::NAN).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn input_dari_database_hanya_volume_di_rak() {
         use crate::commands::save_book;
@@ -1700,6 +2354,8 @@ mod gramedia_asli {
             original_title: None,
             keyword: None,
             line: None,
+            ignored_volume: None,
+            known: None,
         };
         let out = preview_live(vec![
             mk(1, "Eighty Six", (1..=6).map(f64::from).collect()),

@@ -221,6 +221,8 @@ export interface GramediaItem {
   sku: string;
   url: string;
   in_stock: boolean;
+  /** Sampul di Gramedia. */
+  image: string;
   /** Special Set / + Merchandise / bundel. */
   variant: boolean;
   /** SKU berpola komik padahal lolos aturan judul. */
@@ -255,6 +257,14 @@ export interface GramediaSeriesPreview {
   /** Tebakan lini dari produk yang ditemukan. */
   guessed_line: GramediaLine | null;
   original_title: string | null;
+  /** Saran sampai volume ini sudah diabaikan. */
+  ignored_volume: number | null;
+  /** Seri tanpa nomor: judul baru yang belum dikenal + SKU yang ikut ditandai. */
+  new_titles: { item: GramediaItem; skus: string[] }[];
+  /** Seri tanpa nomor yang baru pertama dicek: produk yang dicatat sebagai dikenal. */
+  record_known: string[];
+  /** Hanya di tampilan: konfirmasi setelah Simpan. */
+  saved_note?: string;
   skipped: string | null;
   /** Saklar "Pantau di Gramedia". */
   monitor: boolean;
@@ -275,6 +285,39 @@ export const gramediaTry = (seriesId: number, keyword: string, line: GramediaLin
 /** Simpan cara pencarian (null = bawaan: nama seri / lini otomatis). */
 export const gramediaSaveSearch = (seriesId: number, keyword: string | null, line: GramediaLine | null) =>
   invoke<void>("gramedia_save_search", { seriesId, keyword, line });
+
+/**
+ * Simpan saran: isi "terbit s/d volume". `expected` = nilai saat pengecekan (ditolak kalau
+ * sudah berubah); `skus` = produk judul baru yang ikut ditandai dikenal.
+ */
+export const gramediaApplyLatest = (
+  seriesId: number,
+  volume: number,
+  expected: number | null,
+  skus: string[] = [],
+  wishlist: WishItem[] = [],
+) => invoke<number[]>("gramedia_apply_latest", { seriesId, volume, expected, skus, wishlist });
+
+/** Volume yang dimasukkan ke wishlist saat menyimpan saran. */
+export interface WishItem {
+  volume: number;
+  title: string;
+  cover_url: string | null;
+}
+
+/** Notifikasi "belum lengkap": [id seri, abaikan sampai volume]. */
+export const incompleteDismissed = () => invoke<[number, number][]>("incomplete_dismissed");
+
+/** Abaikan seri di notifikasi "belum lengkap" sampai "terbit s/d volume" naik melewati `upto`. */
+export const dismissIncomplete = (seriesId: number, upto: number) =>
+  invoke<void>("dismiss_incomplete", { seriesId, upto });
+
+/** Abaikan saran sampai volume ini. */
+export const gramediaIgnore = (seriesId: number, volume: number) => invoke<void>("gramedia_ignore", { seriesId, volume });
+
+/** Abaikan judul baru: tandai produknya sebagai dikenal. */
+export const gramediaMarkKnown = (seriesId: number, skus: string[]) =>
+  invoke<void>("gramedia_mark_known", { seriesId, skus });
 
 /** Nyalakan / matikan pantau Gramedia untuk satu seri (pengaturan, bukan data koleksi). */
 export const gramediaSetMonitor = (seriesId: number, on: boolean) =>
