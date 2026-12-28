@@ -1,0 +1,151 @@
+{
+  "query": "Yonezawa Honobu",
+  "fetched_at": "2026-12-28T02:28:15.807Z",
+  "total_data": 7,
+  "product_count": 7,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Yonezawa%20Honobu&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Yonezawa Honobu",
+        "results": [
+          {
+            "title": "Credit Roll Of The Fool",
+            "slug": "credit-roll-of-the-fool",
+            "url": "https://www.gramedia.com/products/credit-roll-of-the-fool",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "207981070",
+            "image": "https://cdn.gramedia.com/uploads/items/9786026383501_Credit-Roll-Of-The-Fool.jpg",
+            "price": {
+              "current": 75000,
+              "original": 75000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": ""
+          },
+          {
+            "title": "Silent Separation",
+            "slug": "silent-separation",
+            "url": "https://www.gramedia.com/products/silent-separation",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "207985302",
+            "image": "https://cdn.gramedia.com/uploads/items/9786025186004_silent_separation.jpg",
+            "price": {
+              "current": 91000,
+              "original": 91000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": ""
+          },
+          {
+            "title": "The Kudryavka Sequence",
+            "slug": "the-kudryavka-sequence",
+            "url": "https://www.gramedia.com/products/the-kudryavka-sequence",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208009687",
+            "image": "https://cdn.gramedia.com/uploads/items/9786025297229_the-kudryavka.jpg",
+            "price": {
+              "current": 91000,
+              "original": 91000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": ""
+          },
+          {
+            "title": "Goodbye Fairy",
+            "slug": "goodbye-fairy",
+            "url": "https://www.gramedia.com/products/goodbye-fairy",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208065288",
+            "image": "https://cdn.gramedia.com/uploads/items/img20200709_15501819.jpg",
+            "price": {
+              "current": 94950,
+              "original": 105500,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": ""
+          },
+          {
+            "title": "Approximating The Distance Between Two People (Hyouka 5)",
+            "slug": "approximating-the-distance-between-two-people-hyouka-5",
+            "url": "https://www.gramedia.com/products/approximating-the-distance-between-two-people-hyouka-5",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208070800",
+            "image": "https://cdn.gramedia.com/uploads/items/9786237351337.jpg",
+            "price": {
+              "current": 89100,
+              "original": 99000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Even Though I'm Told I Now Have Wings (Hyouka 6)",
+            "slug": "even-though-im-told-i-now-have-wings-hyouka-6-1",
+            "url": "https://www.gramedia.com/products/even-though-im-told-i-now-have-wings-hyouka-6-1",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208080063",
+            "image": "https://cdn.gramedia.com/uploads/items/even_though.jpg",
+            "price": {
+              "current": 98100,
+              "original": 109000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "7"
+          },
+          {
+            "title": "Hyouka",
+            "slug": "hyouka-1",
+            "url": "https://www.gramedia.com/products/hyouka-1",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208363922",
+            "image": "https://cdn.gramedia.com/uploads/products/4v-x442kk1.jpg",
+            "price": {
+              "current": 99000,
+              "original": 99000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 7,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

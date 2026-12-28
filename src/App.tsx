@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { DataMenu, type Notice } from "./components/DataMenu";
+import { IncompleteNotice } from "./components/IncompleteNotice";
 import { ImportDialog } from "./components/ImportDialog";
 import { RestoreDialog } from "./components/RestoreDialog";
 import { autoBackup, cacheMissingCovers, closeCheck, cloudSync, fileName, type BackupInfo, type CloseCheck, type ImportPreview } from "./lib/dataApi";
@@ -135,6 +136,7 @@ export default function App() {
           {appVersion && <span className="text-xs text-muted px-2 py-0.5 border border-line rounded-full">v{appVersion}</span>}
         </div>
         <div className="flex items-center gap-2">
+          <IncompleteNotice onOpenSeries={(name) => { setViewMode("series"); showSeries(name); }} />
           <ThemeToggle />
           <DataMenu onNotice={setNotice} onImportPreview={setImportPreview} onRestorePick={setRestoreInfo} />
         </div>

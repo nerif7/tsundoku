@@ -1,0 +1,133 @@
+{
+  "query": "Gimai Seikatsu",
+  "fetched_at": "2026-12-28T02:28:08.473Z",
+  "total_data": 6,
+  "product_count": 6,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Gimai%20Seikatsu&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Gimai Seikatsu",
+        "results": [
+          {
+            "title": "Light Novel: Gimai Seikatsu 01 - Special Set",
+            "slug": "light-novel-gimai-seikatsu-01--special-set",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-01--special-set",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502027",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/1el8o-0k49.jpg",
+            "price": {
+              "current": 225000,
+              "original": 250000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "6"
+          },
+          {
+            "title": "Light Novel: Gimai Seikatsu 01 - Hari-Hariku Bersama Saki",
+            "slug": "light-novel-gimai-seikatsu-01--harihariku-bersama-saki",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-01--harihariku-bersama-saki",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502026",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/vk7nribeea.jpg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "30+"
+          },
+          {
+            "title": "Light Novel: Gimai Seikatsu 02 - Special Set",
+            "slug": "light-novel-gimai-seikatsu-02--special-set",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-02--special-set",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502061",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/i0shg-c--t.png",
+            "price": {
+              "current": 225000,
+              "original": 250000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "4"
+          },
+          {
+            "title": "Light Novel: Gimai Seikatsu 02 - Hari-Hariku Bersama Saki",
+            "slug": "light-novel-gimai-seikatsu-02--harihariku-bersama-saki",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-02--harihariku-bersama-saki",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502048",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/xrla542-ta.jpg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel: Gimai Seikatsu 03 - Hari-Hariku Bersama Saki",
+            "slug": "light-novel-gimai-seikatsu-03--harihariku-bersama-saki",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-03--harihariku-bersama-saki",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602010",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/8st3k5i8u-.jpg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel: Gimai Seikatsu 04 - Hari-Hariku Bersama Saki",
+            "slug": "light-novel-gimai-seikatsu-04-harihariku-bersama-saki",
+            "url": "https://www.gramedia.com/products/light-novel-gimai-seikatsu-04-harihariku-bersama-saki",
+            "author": "Ghost Mikawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602046",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/v-oz0un79-.jpeg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "9"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 6,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

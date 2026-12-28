@@ -5,6 +5,7 @@ mod commands;
 mod data;
 mod isbn;
 mod db;
+mod gramedia;
 mod models;
 mod series;
 
@@ -56,6 +57,15 @@ pub fn run() {
             commands::update_book,
             commands::delete_book,
             commands::get_series,
+            commands::gramedia_preview,
+            commands::gramedia_set_monitor,
+            commands::gramedia_try,
+            commands::gramedia_save_search,
+            commands::gramedia_apply_latest,
+            commands::gramedia_ignore,
+            commands::gramedia_mark_known,
+            commands::incomplete_dismissed,
+            commands::dismiss_incomplete,
             commands::get_tags,
             commands::get_tag_stats,
             commands::rename_tag,

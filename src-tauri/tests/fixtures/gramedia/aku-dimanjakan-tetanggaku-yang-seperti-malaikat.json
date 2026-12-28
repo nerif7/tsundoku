@@ -1,0 +1,115 @@
+{
+  "query": "Aku Dimanjakan Tetanggaku yang Seperti Malaikat",
+  "fetched_at": "2026-12-28T02:28:02.601Z",
+  "total_data": 5,
+  "product_count": 5,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Aku%20Dimanjakan%20Tetanggaku%20yang%20Seperti%20Malaikat&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Aku Dimanjakan Tetanggaku yang Seperti Malaikat",
+        "results": [
+          {
+            "title": "Light Novel: Aku Dimanjakan Tetanggaku yang Seperti Malaikat 4",
+            "slug": "light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-4",
+            "url": "https://www.gramedia.com/products/light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-4",
+            "author": "Saekisan",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602021",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/ingm95knny.jpeg",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel: Aku Dimanjakan Tetanggaku yang Seperti Malaikat 1",
+            "slug": "light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-1",
+            "url": "https://www.gramedia.com/products/light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-1",
+            "author": "Saekisan",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512402026",
+            "image": "https://cdn.gramedia.com/uploads/products/gikzgm--ov.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "Light Novel: Aku Dimanjakan Tetanggaku yang Seperti Malaikat 2",
+            "slug": "light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-2",
+            "url": "https://www.gramedia.com/products/light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-2",
+            "author": "Saekisan",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502035",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/t-emgzx7-a.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "30+"
+          },
+          {
+            "title": "Light Novel: Aku Dimanjakan Tetanggaku yang Seperti Malaikat 3",
+            "slug": "light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-3",
+            "url": "https://www.gramedia.com/products/light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-3",
+            "author": "Saekisan",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502052",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/g-3eaatara.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel: Aku Dimanjakan Tetanggaku yang Seperti Malaikat 3 - Special Set",
+            "slug": "light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-3--special-set",
+            "url": "https://www.gramedia.com/products/light-novel-aku-dimanjakan-tetanggaku-yang-seperti-malaikat-3--special-set",
+            "author": "Saekisan",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502068",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/gzv9lgt9mn.png",
+            "price": {
+              "current": 225000,
+              "original": 250000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": ""
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 5,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,187 @@
+{
+  "query": "Eighty Six",
+  "fetched_at": "2026-12-28T02:28:07.340Z",
+  "total_data": 9,
+  "product_count": 9,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Eighty%20Six&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Eighty Six",
+        "results": [
+          {
+            "title": "Eighty Six Ep. 1: Eighty Six",
+            "slug": "eighty-six-ep-1-eighty-six",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-1-eighty-six",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532490005",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/2/22/hcleabwxm32da5m94axfyz.jpg",
+            "price": {
+              "current": 75600,
+              "original": 108000,
+              "discount_percent": 30,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "400+"
+          },
+          {
+            "title": "Eighty Six Ep. 2 : Run Trough the Battlefront",
+            "slug": "eighty-six-ep-2-run-trough-the-battlefront",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-2-run-trough-the-battlefront",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532490021",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/5/28/bastf3knqgbpr76tdyfmwk.jpg",
+            "price": {
+              "current": 68600,
+              "original": 98000,
+              "discount_percent": 30,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Eighty Six Ep. 3 : Run Trough the Battlefront (Akhir)",
+            "slug": "eighty-six-ep-3--run-trough-the-battlefront-akhir",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-3--run-trough-the-battlefront-akhir",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532490035",
+            "image": "https://cdn.gramedia.com/uploads/products/3xvexfy8f1.jpg",
+            "price": {
+              "current": 70200,
+              "original": 108000,
+              "discount_percent": 35,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Eighty Six Ep. 4 : Under Pressure + Merchandise",
+            "slug": "eighty-six-ep-4--under-pressure--merchandise",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-4--under-pressure--merchandise",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532590020",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/in-z6r-she.jpg",
+            "price": {
+              "current": 94000,
+              "original": 188000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Eighty Six Ep. 4 : Under Pressure",
+            "slug": "eighty-six-ep-4--under-pressure",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-4--under-pressure",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532590019",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/r39xrrv-p4.jpg",
+            "price": {
+              "current": 83300,
+              "original": 119000,
+              "discount_percent": 30,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "1rb+"
+          },
+          {
+            "title": "Eighty Six Ep. 5 : Wahai Maut, Janganlah Congkak",
+            "slug": "eighty-six-ep-5--wahai-maut-janganlah-congkak",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-5--wahai-maut-janganlah-congkak",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532690002",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/8-nma7agj-.jpg",
+            "price": {
+              "current": 87500,
+              "original": 125000,
+              "discount_percent": 30,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "300+"
+          },
+          {
+            "title": "Eighty Six Ep. 5 : Wahai Maut, Janganlah Congkak + Merchandise",
+            "slug": "eighty-six-ep-5--wahai-maut-janganlah-congkak--merchandise",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-5--wahai-maut-janganlah-congkak--merchandise",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532680002",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/rzk-cxmnea.jpg",
+            "price": {
+              "current": 126100,
+              "original": 194000,
+              "discount_percent": 35,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Eighty Six Ep. 6 : Fajar Tak Kunjung Tiba, Malam pun Membeku + Merchandise Mousepad",
+            "slug": "eighty-six-ep-6-fajar-tak-kunjung-tiba-malam-pun-membeku-merchandise-mousepad",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-6-fajar-tak-kunjung-tiba-malam-pun-membeku-merchandise-mousepad",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532680008",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/cb-au-6nmm.jpeg",
+            "price": {
+              "current": 164900,
+              "original": 194000,
+              "discount_percent": 15,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "80+"
+          },
+          {
+            "title": "Eighty Six Ep. 6 : Fajar Tak Kunjung Tiba, Malam pun Membeku",
+            "slug": "eighty-six-ep-6-fajar-tak-kunjung-tiba-malam-pun-membeku",
+            "url": "https://www.gramedia.com/products/eighty-six-ep-6-fajar-tak-kunjung-tiba-malam-pun-membeku",
+            "author": "Asato Asato/ Shirabii",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532690021",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/7ymk-g-pvb.jpeg",
+            "price": {
+              "current": 106250,
+              "original": 125000,
+              "discount_percent": 15,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "30+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 9,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

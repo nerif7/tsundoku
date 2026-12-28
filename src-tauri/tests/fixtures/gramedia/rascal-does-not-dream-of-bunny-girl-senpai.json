@@ -1,0 +1,97 @@
+{
+  "query": "Rascal Does Not Dream of Bunny Girl Senpai",
+  "fetched_at": "2026-12-28T02:28:16.956Z",
+  "total_data": 4,
+  "product_count": 4,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Rascal%20Does%20Not%20Dream%20of%20Bunny%20Girl%20Senpai&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Rascal Does Not Dream of Bunny Girl Senpai",
+        "results": [
+          {
+            "title": "Rascal Does Not Dream of Bunny Girl Senpai 1",
+            "slug": "rascal-does-not-dream-of-bunny-girl-senpai-1",
+            "url": "https://www.gramedia.com/products/rascal-does-not-dream-of-bunny-girl-senpai-1",
+            "author": "Hajime Kamoshida, Tsugumi Nanamiya",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "562401008",
+            "image": "https://cdn.gramedia.com/uploads/products/--lgi-nmrc.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "90+"
+          },
+          {
+            "title": "Rascal Does Not Dream of Bunny Girl Senpai 2 (END)",
+            "slug": "rascal-does-not-dream-of-bunny-girl-senpai-2-end",
+            "url": "https://www.gramedia.com/products/rascal-does-not-dream-of-bunny-girl-senpai-2-end",
+            "author": "Hajime Kamoshida, Tsugumi Nanamiya",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512401022",
+            "image": "https://cdn.gramedia.com/uploads/products/-tdei-l-3s.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel: Rascal Does Not Dream of Bunny Girl Senpai - Special Set",
+            "slug": "light-novel-rascal-does-not-dream-of-bunny-girl-senpai--special-set",
+            "url": "https://www.gramedia.com/products/light-novel-rascal-does-not-dream-of-bunny-girl-senpai--special-set",
+            "author": "Hajime Kamoshida, Keji Mizoguchi",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602032",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-caz-dntl-.jpg",
+            "price": {
+              "current": 247500,
+              "original": 275000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "5"
+          },
+          {
+            "title": "Light Novel: Rascal Does Not Dream of Bunny Girl Senpai",
+            "slug": "light-novel-rascal-does-not-dream-of-bunny-girl-senpai",
+            "url": "https://www.gramedia.com/products/light-novel-rascal-does-not-dream-of-bunny-girl-senpai",
+            "author": "Hajime Kamoshida, Keji Mizoguchi",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602043",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/g5a-odib1r.jpeg",
+            "price": {
+              "current": 97200,
+              "original": 108000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 4,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

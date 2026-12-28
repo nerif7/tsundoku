@@ -33,6 +33,8 @@ src-tauri/gen/
 *.key
 secrets/
 *secret*.json
+# Fixture data publik Gramedia yang kebetulan cocok dengan pola di atas (judul "Secrets of The Silent Witch")
+!src-tauri/tests/fixtures/gramedia/secrets-of-the-silent-witch.json
 *credentials*.json
 
 # Database & backup pribadi

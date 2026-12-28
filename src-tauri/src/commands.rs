@@ -669,6 +669,104 @@ async fn tokio_sleep(ms: u64) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
 }
 
+// ---------------------------------------------------------------- Pantau terbitan (Gramedia)
+
+/// Pratinjau hanya-baca: cek seri yang diikuti di Gramedia dan tampilkan hasil penyaring.
+/// Database hanya dibaca sebentar di awal, lalu dilepas selama jaringan berjalan.
+/// Tidak ada yang disimpan (plan.md → D15, tahap 2).
+#[tauri::command]
+pub async fn gramedia_preview(app: AppHandle) -> Result<Vec<crate::gramedia::SeriesPreview>, String> {
+    let inputs = with_db(app.clone(), |conn, _| crate::gramedia::inputs(conn)).await?;
+    let out = tauri::async_runtime::spawn_blocking(move || crate::gramedia::preview_live(inputs))
+        .await
+        .map_err(|e| e.to_string())?;
+    // Seri tanpa nomor yang baru pertama dicek: catat produknya sebagai dikenal (status.*,
+    // bukan data koleksi, tidak memicu pengingat backup).
+    let copy = out.clone();
+    with_db(app, move |conn, _| crate::gramedia::persist_first_records(conn, &copy)).await?;
+    Ok(out)
+}
+
+/// Simpan saran: isi "terbit s/d volume", masukkan volume yang dipilih ke wishlist, dan
+/// (seri tanpa nomor) tandai SKU dikenal, semuanya dalam satu transaksi.
+/// `expected` = nilai saat pengecekan. Mengembalikan ID buku wishlist yang dibuat.
+#[tauri::command]
+pub async fn gramedia_apply_latest(
+    app: AppHandle,
+    series_id: i64,
+    volume: f64,
+    expected: Option<f64>,
+    skus: Vec<String>,
+    wishlist: Vec<crate::gramedia::WishItem>,
+) -> Result<Vec<i64>, String> {
+    with_db(app, move |conn, _| {
+        crate::gramedia::apply_suggestion(conn, series_id, volume, expected, &skus, &wishlist)
+    })
+    .await
+}
+
+/// Notifikasi "belum lengkap": seri yang diabaikan sampai ada volume baru.
+#[tauri::command]
+pub async fn incomplete_dismissed(app: AppHandle) -> Result<Vec<(i64, f64)>, String> {
+    with_db(app, |conn, _| crate::gramedia::incomplete_dismissed(conn)).await
+}
+
+/// Abaikan seri di notifikasi "belum lengkap" sampai "terbit s/d volume" naik melewati `upto`.
+#[tauri::command]
+pub async fn dismiss_incomplete(app: AppHandle, series_id: i64, upto: f64) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::dismiss_incomplete(conn, series_id, upto)).await
+}
+
+/// Abaikan saran sampai volume ini.
+#[tauri::command]
+pub async fn gramedia_ignore(app: AppHandle, series_id: i64, volume: f64) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::ignore_suggestion(conn, series_id, volume)).await
+}
+
+/// Abaikan judul baru (seri tanpa nomor): tandai produknya sebagai dikenal.
+#[tauri::command]
+pub async fn gramedia_mark_known(app: AppHandle, series_id: i64, skus: Vec<String>) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::mark_known(conn, series_id, &skus)).await
+}
+
+/// "Coba" di panel Atur pencarian: cek satu seri dengan isian sementara, tanpa menyimpan.
+#[tauri::command]
+pub async fn gramedia_try(
+    app: AppHandle,
+    series_id: i64,
+    keyword: String,
+    line: Option<crate::gramedia::Line>,
+) -> Result<crate::gramedia::SeriesPreview, String> {
+    let input = with_db(app, move |conn, _| {
+        let s = crate::gramedia::inputs(conn)?
+            .into_iter()
+            .find(|s| s.id == series_id)
+            .ok_or("Seri tidak ditemukan.")?;
+        crate::gramedia::trial_input(s, &keyword, line)
+    })
+    .await?;
+    tauri::async_runtime::spawn_blocking(move || crate::gramedia::preview_live(vec![input]).remove(0))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Simpan cara pencarian satu seri (`keyword`/`line` kosong = bawaan). Hanya pengaturan.
+#[tauri::command]
+pub async fn gramedia_save_search(
+    app: AppHandle,
+    series_id: i64,
+    keyword: Option<String>,
+    line: Option<crate::gramedia::Line>,
+) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::save_search(conn, series_id, keyword.as_deref(), line)).await
+}
+
+/// Saklar "Pantau di Gramedia" per seri (hanya pengaturan, bukan data koleksi).
+#[tauri::command]
+pub async fn gramedia_set_monitor(app: AppHandle, series_id: i64, on: bool) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::set_monitored(conn, series_id, on)).await
+}
+
 // ---------------------------------------------------------------- Cloudflare R2
 
 #[tauri::command]
