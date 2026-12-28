@@ -59,6 +59,10 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Ide nanti (tetap hanya melihat): pindai barcode ISBN dengan kamera untuk cek "sudah punya?".
    - **Keputusan (2026-12-24, rincian di `plan.md` → "Keputusan tampilan Android")**: hosting **Cloudflare Worker** (static assets + binding R2, bukan Pages), login **kode email** (Access One-time PIN, hanya email user), tampilan **Washi versi HP**, pindai barcode **nanti**.
    - Kode di folder `viewer/` (React + Tailwind + `wrangler.jsonc`); Worker hanya membaca `snapshot/tsundoku-terbaru.json` dan `covers/<hash>` dari R2; deploy `npx wrangler deploy` dari laptop, tanpa token di repo.
+4. ⭐ **Pantau terbitan lewat Gramedia** — **sedang dikerjakan** di branch `feat/pantau-terbitan` (keputusan user 2026-12-28; rincian, hasil uji 12 seri, aturan penyaring, dan tahap di `plan.md` → "D15").
+   - Sumber: API JSON resmi Gramedia untuk agen (`/ai/search`). Hanya **menyarankan** kenaikan "terbit s/d volume"; tidak pernah menyimpan tanpa klik user, tidak pernah menurunkan.
+   - Komik & spin-off dibuang lewat lini judul + aturan "sisa judul harus diawali nomor volume"; Special Set = bukti volume ada (digabung per nomor); seri tanpa nomor = pemberitahuan "judul baru" yang nomornya diisi user.
+   - Branch harus matang: fixture data asli → penyaring + tes → pratinjau hanya-baca → pengaturan per seri → saran → uji akhir → rilis v0.5.0. Fitur mati secara bawaan.
 
 ### Ditunda (keputusan user, 2026-12-14 & 2026-12-15)
 - **Genre per seri & statistik genre** — genre masih kosong di semua buku. Ide: isi sekali per seri, berlaku ke semua volumenya.

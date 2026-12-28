@@ -1,0 +1,61 @@
+{
+  "query": "Aku Berteman dengan Gadis Tercantik Ke-2 di Kelas",
+  "fetched_at": "2026-12-28T02:28:01.478Z",
+  "total_data": 2,
+  "product_count": 2,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Aku%20Berteman%20dengan%20Gadis%20Tercantik%20Ke-2%20di%20Kelas&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Aku Berteman dengan Gadis Tercantik Ke-2 di Kelas",
+        "results": [
+          {
+            "title": "Light Novel: Aku Berteman dengan Gadis Tercantik Ke-2 di Kelas Vol. 1",
+            "slug": "light-novel-aku-berteman-dengan-gadis-tercantik-ke2-di-kelas-vol-1",
+            "url": "https://www.gramedia.com/products/light-novel-aku-berteman-dengan-gadis-tercantik-ke2-di-kelas-vol-1",
+            "author": "Takata ",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602029",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/aoee8nlgas.jpeg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Light Novel: Aku Berteman dengan Gadis Tercantik Ke-2 di Kelas Vol. 2",
+            "slug": "light-novel-aku-berteman-dengan-gadis-tercantik-ke2-di-kelas-vol-2",
+            "url": "https://www.gramedia.com/products/light-novel-aku-berteman-dengan-gadis-tercantik-ke2-di-kelas-vol-2",
+            "author": "Takata ",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602044",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/x7azsebu-c.jpeg",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "80+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 2,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

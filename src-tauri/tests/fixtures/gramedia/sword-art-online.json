@@ -1,0 +1,313 @@
+{
+  "query": "Sword Art Online",
+  "fetched_at": "2026-12-28T02:28:13.372Z",
+  "total_data": 16,
+  "product_count": 16,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Sword%20Art%20Online&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Sword Art Online",
+        "results": [
+          {
+            "title": "Sword Art Online 001 Aincrad",
+            "slug": "sword-art-online-001-aincrad",
+            "url": "https://www.gramedia.com/products/sword-art-online-001-aincrad",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532190019",
+            "image": "https://cdn.gramedia.com/uploads/items/9786230305528_word_Art_Online_01_INA.jpg",
+            "price": {
+              "current": 58800,
+              "original": 98000,
+              "discount_percent": 40,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Sword Art Online 002 Aincrad",
+            "slug": "sword-art-online-002-aincrad",
+            "url": "https://www.gramedia.com/products/sword-art-online-002-aincrad",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532290006",
+            "image": "https://cdn.gramedia.com/uploads/items/Cover-Sword_Art_Online_02_INA.jpg",
+            "price": {
+              "current": 98000,
+              "original": 98000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Sword Art Online 003 Fairy Dance",
+            "slug": "sword-art-online-003-fairy-dance",
+            "url": "https://www.gramedia.com/products/sword-art-online-003-fairy-dance",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532290021",
+            "image": "https://cdn.gramedia.com/uploads/items/Cover-Sword_Art_Online_03_INA_1.jpg",
+            "price": {
+              "current": 98000,
+              "original": 98000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online 004 Fairy Dance",
+            "slug": "sword-art-online-004-fairy-dance",
+            "url": "https://www.gramedia.com/products/sword-art-online-004-fairy-dance",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532390003",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2023/2/20/rsprybarwadrjtfdlhfxqs.jpg",
+            "price": {
+              "current": 98000,
+              "original": 98000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Sword Art Online 005 Phantom Bullet",
+            "slug": "sword-art-online-005-phantom-bullet",
+            "url": "https://www.gramedia.com/products/sword-art-online-005-phantom-bullet",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532390015",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2023/8/2/mw4wb3t54el8ppachzvffg.png",
+            "price": {
+              "current": 49000,
+              "original": 98000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online 006 Phantom Bullet",
+            "slug": "sword-art-online-006-phantom-bullet",
+            "url": "https://www.gramedia.com/products/sword-art-online-006-phantom-bullet",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532490007",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/2/4/mg3nqztly9yytkpjhmyyj9.jpg",
+            "price": {
+              "current": 57500,
+              "original": 115000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online the Movie - Ordinal Scale 01",
+            "slug": "sword-art-online-the-movie-ordinal-scale-01",
+            "url": "https://www.gramedia.com/products/sword-art-online-the-movie-ordinal-scale-01",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532460025",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/3/11/4k9rh9ssmkdycxvyjjsxei.jpg",
+            "price": {
+              "current": 33000,
+              "original": 55000,
+              "discount_percent": 40,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online the Movie - Ordinal Scale 02",
+            "slug": "sword-art-online-the-movie-ordinal-scale-02",
+            "url": "https://www.gramedia.com/products/sword-art-online-the-movie-ordinal-scale-02",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532460051",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/6/25/b5gxm6asmysqatcy85ptdz.jpg",
+            "price": {
+              "current": 35750,
+              "original": 55000,
+              "discount_percent": 35,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online The Movie - Ordinal Scale 03",
+            "slug": "sword-art-online-the-movie-ordinal-scale-03",
+            "url": "https://www.gramedia.com/products/sword-art-online-the-movie-ordinal-scale-03",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532460067",
+            "image": "https://cdn.gramedia.com/uploads/products/-rnhea9lvr.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online 007 Mother’s Rosario",
+            "slug": "sword-art-online-007-mother-s-rosario",
+            "url": "https://www.gramedia.com/products/sword-art-online-007-mother-s-rosario",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532490029",
+            "image": "https://cdn.gramedia.com/uploads/products/v-w5-co7-v.jpeg",
+            "price": {
+              "current": 49000,
+              "original": 98000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online The Movie - Ordinal Scale 04",
+            "slug": "sword-art-online-the-movie--ordinal-scale-04",
+            "url": "https://www.gramedia.com/products/sword-art-online-the-movie--ordinal-scale-04",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532460083",
+            "image": "https://cdn.gramedia.com/uploads/products/x-r016ecio.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "80+"
+          },
+          {
+            "title": "Sword Art Online 008 Early and Late",
+            "slug": "sword-art-online-008-early-and-late",
+            "url": "https://www.gramedia.com/products/sword-art-online-008-early-and-late",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532590006",
+            "image": "https://cdn.gramedia.com/uploads/products/t7y--on5-o.png",
+            "price": {
+              "current": 52500,
+              "original": 105000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Sword Art Online The Movie - Ordinal Scale 05 - Tamat",
+            "slug": "sword-art-online-the-movie--ordinal-scale-05--tamat",
+            "url": "https://www.gramedia.com/products/sword-art-online-the-movie--ordinal-scale-05--tamat",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532460092",
+            "image": "https://cdn.gramedia.com/uploads/products/mn-1-trl0e.jpg",
+            "price": {
+              "current": 27500,
+              "original": 55000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "70+"
+          },
+          {
+            "title": "Sword Art Online 009 Alicization Beginning",
+            "slug": "sword-art-online-009-alicization-beginning",
+            "url": "https://www.gramedia.com/products/sword-art-online-009-alicization-beginning",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532590014",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-oect6i9ae.jpeg",
+            "price": {
+              "current": 57500,
+              "original": 115000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "300+"
+          },
+          {
+            "title": "Sword Art Online 010 Alicization Running – Special Set",
+            "slug": "sword-art-online-010-alicization-running--special-set",
+            "url": "https://www.gramedia.com/products/sword-art-online-010-alicization-running--special-set",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532590032",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-rcldaweii.jpg",
+            "price": {
+              "current": 57500,
+              "original": 115000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Sword Art Online 011 Alicization Running – Alicization Turning",
+            "slug": "sword-art-online-011-alicization-running--alicization-turning",
+            "url": "https://www.gramedia.com/products/sword-art-online-011-alicization-running--alicization-turning",
+            "author": "Reiki Kawahara/Abec",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "532690011",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/at1-r0c-i1.jpg",
+            "price": {
+              "current": 73500,
+              "original": 105000,
+              "discount_percent": 30,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "30+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 16,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

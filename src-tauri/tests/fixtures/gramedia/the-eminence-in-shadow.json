@@ -1,0 +1,403 @@
+{
+  "query": "The Eminence in Shadow",
+  "fetched_at": "2026-12-28T02:28:14.569Z",
+  "total_data": 21,
+  "product_count": 21,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=The%20Eminence%20in%20Shadow&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "The Eminence in Shadow",
+        "results": [
+          {
+            "title": "The Eminence in Shadow 1",
+            "slug": "the-eminence-in-shadow-1",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-1",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "562401003",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/5/3/au5mmctsojxqjxsujpcwgv.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "The Eminence in Shadow 2",
+            "slug": "the-eminence-in-shadow-2",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-2",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512401014",
+            "image": "https://cdn.gramedia.com/uploads/products/wd22c2x-e3.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "70+"
+          },
+          {
+            "title": "The Eminence in Shadow 3",
+            "slug": "the-eminence-in-shadow-3",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-3",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512401040",
+            "image": "https://cdn.gramedia.com/uploads/products/m-etninnda.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 4",
+            "slug": "the-eminence-in-shadow-4",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-4",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512401049",
+            "image": "https://cdn.gramedia.com/uploads/products/2x73h4c6e-.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 5",
+            "slug": "the-eminence-in-shadow-5",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-5",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501018",
+            "image": "https://cdn.gramedia.com/uploads/products/in---18-ni.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 6",
+            "slug": "the-eminence-in-shadow-6",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-6",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501032",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/ni5nc-25o4.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "50+"
+          },
+          {
+            "title": "The Eminence in Shadow 7",
+            "slug": "the-eminence-in-shadow-7",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-7",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501052",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/h7n46nne-9.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 8",
+            "slug": "the-eminence-in-shadow-8",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-8",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501068",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/7tn2eh8n-h.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 9",
+            "slug": "the-eminence-in-shadow-9",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-9",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501074",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/h3e0xze-ee.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "50+"
+          },
+          {
+            "title": "The Eminence in Shadow 10",
+            "slug": "the-eminence-in-shadow-10",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-10",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501082",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/t70-10t1he.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 11",
+            "slug": "the-eminence-in-shadow-11",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-11",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501136",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/nzcve72z9s.png",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "40+"
+          },
+          {
+            "title": "The Eminence in Shadow 12",
+            "slug": "the-eminence-in-shadow-12",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-12",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512501151",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-wc26xv5c5.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "The Eminence in Shadow 13",
+            "slug": "the-eminence-in-shadow-13",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-13",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601017",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-32xzc-19c.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "The Eminence in Shadow 14",
+            "slug": "the-eminence-in-shadow-14",
+            "url": "https://www.gramedia.com/products/the-eminence-in-shadow-14",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601070",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/40nini33n1.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 1",
+            "slug": "light-novel-the-eminence-in-shadow-1",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-1",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512402009",
+            "image": "https://cdn.gramedia.com/uploads/products/z-eceagc-1.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "80+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 2",
+            "slug": "light-novel-the-eminence-in-shadow-2",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-2",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512402028",
+            "image": "https://cdn.gramedia.com/uploads/products/07tai-nwvt.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "70+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 3 - Special  Set",
+            "slug": "light-novel-the-eminence-in-shadow-3--special--set",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-3--special--set",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502018",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/vccgnce--2.png",
+            "price": {
+              "current": 225000,
+              "original": 250000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "3"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 3",
+            "slug": "light-novel-the-eminence-in-shadow-3",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-3",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502017",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-ho34dno4a.png",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 4",
+            "slug": "light-novel-the-eminence-in-shadow-4",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-4",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512502038",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/ect-tc8ahh.jpg",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 5",
+            "slug": "light-novel-the-eminence-in-shadow-5",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-5",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602004",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/7oitv4vccm.jpg",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel The Eminence in Shadow 6",
+            "slug": "light-novel-the-eminence-in-shadow-6",
+            "url": "https://www.gramedia.com/products/light-novel-the-eminence-in-shadow-6",
+            "author": "Daisuke Aizawa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602033",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/ewadxi-zde.jpeg",
+            "price": {
+              "current": 103500,
+              "original": 115000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 21,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

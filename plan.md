@@ -557,6 +557,65 @@ Aliran datanya satu arah: Windows → cloud → Android. Karena Android hanya me
 
 Satu klik = satu atau dua request, jauh di bawah batas 90 per menit. Google Books bekerja dengan pola yang sama di form Tambah Buku: setelah ISBN valid diketik, tombol "Isi dari ISBN" mengisi hanya kolom yang masih kosong.
 
+### D15. Pantau terbitan lewat Gramedia (keputusan user, 2026-12-28)
+
+Menggantikan sebagian **D14** untuk satu hal saja: mengetahui volume terbaru yang terbit di Indonesia. Alasan berubah: Gramedia kini punya **API pencarian JSON resmi untuk agen** (`https://www.gramedia.com/ai`, ditunjuk dari `robots.txt` → `llms.txt`), jadi tidak perlu mengurai HTML seperti percobaan lama yang dibatalkan. Genre/sinopsis tetap manual (D14 tetap berlaku untuk itu).
+
+**API** (dicek 2026-12-28): `GET /ai/search?q=<kata kunci>&size=<≤50>&page=<n>` (juga `sort`, `min_price`, `max_price`, `in_stock`). Hasil per produk: `title`, `slug`, `url`, `author`, `format`, `isbn`, `sku`, `image`, `price{current,original,discount_percent,currency}`, `in_stock`, `total_sold`; ada `total_data` untuk paginasi. **Tidak ada** tanggal terbit, pre-order, penerbit; `isbn` kosong; `format` selalu "soft-cover". Tidak ada aturan pakai/batas permintaan tertulis.
+
+**Uji 12 seri (2026-12-28, ringkasan; data mentah disimpan sebagai fixture di tahap 0):**
+
+| Seri | LN di Gramedia | Kerancuan |
+| --- | --- | --- |
+| Aku Berteman… | 1–2 | — |
+| Aku Dimanjakan… | 1–4 | Special Set vol 3 |
+| Chitose… | 1 (`Light Novel: … Vol. 1`) | komik 01–05 tanpa awalan, satu komik dobel (SKU beda) |
+| Classroom of the Elite | 1–5, 4.5 (`Light Novel Classroom of the Elite 05`) | komik `Vol 1–12` (penulis vol 1–2 = ilustrator komik, vol 3+ = Kinugasa), "2nd Year" ikut, Special Set, `2Nd`/`2nd` |
+| CotE – 2nd Year | 1–4 | dua lini judul (`… - 2Nd Year Vol. 1` dan `Light Novel … - 2nd Year 01`) |
+| Eighty Six | 1–6 (`Ep. 6 : …`) | `+ Merchandise`, `+ Merchandise Mousepad` |
+| Gimai Seikatsu | 1–4 | Special Set vol 1–2 |
+| Hyouka | 1, 5, 6 | vol 2–4 berjudul Inggris tanpa "Hyouka" (hanya ketemu lewat nama penulis, bercampur buku lain) |
+| Rascal… | 1 tanpa nomor | komik `1`, `2 (END)` |
+| Silent Witch | 1–2 | — (vol 2 = wishlist user, cocok) |
+| Sword Art Online | 1–11 (`011 …`) | komik `the Movie - Ordinal Scale 01–05 - Tamat`; **vol 10 hanya ada sebagai Special Set** |
+| Eminence in Shadow | 1–6 (`Light Novel The Eminence in Shadow 6`) | komik `1–14` tanpa awalan, Special Set |
+
+**Keputusan user:**
+- **Special Set / bundel = bukti volume ada**, bukan dibuang total (kalau dibuang, SAO vol 10 terbaca belum terbit). Satu volume dihitung satu; versi biasa diutamakan; kalau hanya ada Special Set, saran diberi catatan "(hanya Special Set)". Special Set tetap harus lolos lini judul & nomor volume (Special Set komik tetap terbuang).
+- **Seri tanpa nomor (Rascal) = "pantau manual + judul baru"**: tidak pernah menebak nomor. Aplikasi mencatat SKU yang sudah dikenal; produk baru yang lolos aturan → "Ada judul baru: … — volume berapa? [ ] Simpan · Abaikan". Pengecekan pertama hanya merekam (tanpa pemberitahuan). Hyouka (tamat, lengkap) tidak dipantau.
+- **Branch harus matang**: data koleksi baru boleh tersentuh di tahap terakhir, dan selalu lewat persetujuan.
+
+**Aturan penyaring (urutan):**
+1. Seragamkan judul: huruf kecil, spasi tunggal, `–`/`—` → `-`, buang spasi di sekitar `:`.
+2. Buang awalan lini (`light novel:`, `light novel`) dan catat lininya. Lini per seri ditetapkan sekali (tebakan: jenis LN + ada hasil berawalan "Light Novel" → lini itu; selain itu tanpa awalan), dikonfirmasi user di pratinjau.
+3. Sisa judul harus diawali nama/kata kunci seri, lalu **langsung token volume** (`001`, `01`, `vol. 1`, `vol 1`, `ep. 1`, `4.5`, angka di akhir, `(… 5)`). Selain itu ditolak (spin-off `the movie - …`, seri saudara `- 2nd year …`).
+4. Tandai varian: `special set`, `+ merchandise…`, SKU dobel → digabung per nomor volume. **`(end)`/`tamat`/`(akhir)` tidak dipakai sebagai petunjuk seri tamat** (lihat temuan fixture).
+5. Hasil per seri: daftar volume, produk yang dipakai per volume, produk dibuang + alasannya.
+
+**Temuan dari fixture data mentah (2026-12-28, `src-tauri/tests/fixtures/gramedia/`, 14 pencarian):**
+- Struktur jawaban: `{query, results[], pagination{page, size, total_data, total_page, has_next}}`; `total_sold` berupa teks (`"400+"`).
+- `(Akhir)` di *Eighty Six Ep. 3 … (Akhir)* = akhir arc, bukan akhir seri; `(END)`/`- Tamat` muncul di komik. Jadi judul **tidak** boleh mengubah status seri.
+- CotE – 2nd Year juga punya komik (`Classroom of the Elite - 2Nd Year Vol. 1`, tanpa awalan); LN-nya `Light Novel Classroom of the Elite - 2nd Year 01`.
+- Satu volume LN bisa punya dua SKU (CotE LN `1` stok habis + `01`); awalan bisa `Light Novel:` atau `Light Novel ` (tanpa titik dua).
+- **Kode SKU tampaknya memuat lini produk** (tidak terdokumentasi, hanya pengamatan): Phoenix 9 digit, digit 5–6 `02` = LN, `01` = komik (mis. LN `512402020`, komik `512401028`); m&c! `90` = LN, `80` = bundel merchandise, `60` = komik (SAO `532490007`, Eighty Six + merch `532680002`, SAO the Movie `532460025`). Dipakai hanya sebagai **pemeriksa silang**: kalau lini judul dan lini SKU tidak sepakat → ditandai di pratinjau, tidak diputuskan diam-diam.
+
+**Pengaman:**
+- Saran hanya **menaikkan** `latest_volume`, tidak pernah menurunkan; produk hilang ≠ belum terbit.
+- Tidak ada yang tersimpan tanpa klik user; "Abaikan" diingat per SKU.
+- Fitur **mati secara bawaan** sampai user menyalakan di pengaturan; ada tombol mati total.
+- Paling sering seminggu sekali, satu permintaan per seri yang **diikuti** (+ halaman berikut kalau `total_data` > 50), jeda ±1 detik, timeout 10 detik, User-Agent jujur; gagal = diam, coba minggu depan. Tidak pernah menahan pembukaan aplikasi.
+- Hanya seri `follow = 1` dan status bukan `tamat`.
+
+**Tahap (branch `feat/pantau-terbitan`):**
+0. **Fixture**: `scripts/gramedia-fixtures.mjs` (dijalankan user di laptop) menyimpan jawaban mentah 12 seri + pencarian penulis Hyouka ke `src-tauri/tests/fixtures/gramedia/`. Semua tes berikutnya memakai data asli ini.
+1. **Penyaring murni** (`gramedia.rs`, tanpa jaringan & tanpa DB) + tes terhadap fixture: hasil tiap seri harus sama dengan tabel di atas (LN saja, Special Set digabung, spin-off/komik dibuang, Rascal = tanpa nomor). Tes negatif: komik tidak pernah lolos, nomor tidak pernah turun.
+2. **Pratinjau hanya-baca**: dialog "Pantau terbitan — pratinjau" (ambil langsung dari Gramedia, tampilkan per seri volume terbaca + produk dibuang & alasan + lini). Tidak menulis apa pun. User memeriksa hasil untuk semua seri.
+3. **Pengaturan per seri** (kata kunci, lini, mode otomatis/manual/mati) + daftar SKU dikenal. Tempat simpan diputuskan di tahap ini (usulan: tabel `settings`, kunci per id seri, tanpa migrasi schema).
+4. **Saran**: pengecekan mingguan → daftar saran di menu Data / Edit seri; Simpan / Abaikan; pemberitahuan judul baru untuk seri manual.
+5. **Uji akhir & rilis** (v0.5.0): salinan DB asli, matikan jaringan, API mengembalikan error/HTML/JSON aneh → tidak ada yang berubah.
+
+**Selesai kalau:** 12 seri di pratinjau cocok dengan koleksi (tanpa satu pun komik/spin-off lolos), tidak ada jalur yang menulis data tanpa klik, dan aplikasi tetap normal saat Gramedia tidak bisa dihubungi.
+
 ## Risiko & mitigasi
 
 Risiko terbesar ada di migrasi v2, karena hanya migrasi yang mengubah data yang sudah ada. Mekanisme backup sendiri hanya menambah file baru.

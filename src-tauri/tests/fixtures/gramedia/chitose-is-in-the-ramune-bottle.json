@@ -1,0 +1,151 @@
+{
+  "query": "Chitose is in the Ramune Bottle",
+  "fetched_at": "2026-12-28T02:28:03.845Z",
+  "total_data": 7,
+  "product_count": 7,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Chitose%20is%20in%20the%20Ramune%20Bottle&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Chitose is in the Ramune Bottle",
+        "results": [
+          {
+            "title": "Chitose is in the Ramune Bottle 01",
+            "slug": "chitose-is-in-the-ramune-bottle-01",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-01",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "723010338",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2023/6/21/o7zgujdtdq7bdcdhumd7gj.jpeg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Chitose Is In The Ramune Bottle 02",
+            "slug": "chitose-is-in-the-ramune-bottle-02",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-02",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "723010538",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2023/9/21/byxlycox6ivq7gpnpkhkvq.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Chitose is in the Ramune Bottle 03",
+            "slug": "chitose-is-in-the-ramune-bottle-03",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-03",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "724010242",
+            "image": "https://cdn.gramedia.com/uploads/picture_meta/2024/3/24/kpu4vaavt3x7sbcafd6ufs.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "300+"
+          },
+          {
+            "title": "Chitose is in the Ramune Bottle 04",
+            "slug": "chitose-is-in-the-ramune-bottle-04",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-04",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "724010592",
+            "image": "https://cdn.gramedia.com/uploads/products/8n9s4e3t0-.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "200+"
+          },
+          {
+            "title": "Chitose is in the Ramune Bottle 05",
+            "slug": "chitose-is-in-the-ramune-bottle-05",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-05",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "724010721",
+            "image": "https://cdn.gramedia.com/uploads/products/5zzctev0o4.jpg",
+            "price": {
+              "current": 25000,
+              "original": 50000,
+              "discount_percent": 50,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "100+"
+          },
+          {
+            "title": "Chitose Is In The Ramune Bottle 02",
+            "slug": "chitose-is-in-the-ramune-bottle-02-1",
+            "url": "https://www.gramedia.com/products/chitose-is-in-the-ramune-bottle-02-1",
+            "author": "Bobcat, Hiromu, Raemz",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "FR0226020",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/7i-98sh01h.jpg",
+            "price": {
+              "current": 50000,
+              "original": 50000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "1"
+          },
+          {
+            "title": "Light Novel: Chitose is in the Ramune Bottle Vol. 1",
+            "slug": "light-novel-chitose-is-in-the-ramune-bottle-vol-1",
+            "url": "https://www.gramedia.com/products/light-novel-chitose-is-in-the-ramune-bottle-vol-1",
+            "author": "Hiromu ",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602030",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/-5v5ne9oel.jpeg",
+            "price": {
+              "current": 107100,
+              "original": 119000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "6"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 7,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

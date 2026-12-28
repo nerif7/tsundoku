@@ -1,0 +1,169 @@
+{
+  "query": "Classroom of the Elite - 2nd Year",
+  "fetched_at": "2026-12-28T02:28:06.142Z",
+  "total_data": 8,
+  "product_count": 8,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Classroom%20of%20the%20Elite%20-%202nd%20Year&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Classroom of the Elite - 2nd Year",
+        "results": [
+          {
+            "title": "Classroom of the Elite - 2Nd Year Vol. 1",
+            "slug": "classroom-of-the-elite--2nd-year-vol-1",
+            "url": "https://www.gramedia.com/products/classroom-of-the-elite--2nd-year-vol-1",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601035",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/rle--odox-.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Classroom of the Elite - 2Nd Year Vol. 2",
+            "slug": "classroom-of-the-elite--2nd-year-vol-2",
+            "url": "https://www.gramedia.com/products/classroom-of-the-elite--2nd-year-vol-2",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601044",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/o2lel44rt5.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Classroom of the Elite - 2Nd Year Vol. 3",
+            "slug": "classroom-of-the-elite--2nd-year-vol-3",
+            "url": "https://www.gramedia.com/products/classroom-of-the-elite--2nd-year-vol-3",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601054",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/cy-earane-.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Classroom of the Elite - 2nd Year Vol. 4",
+            "slug": "classroom-of-the-elite--2nd-year-vol-4",
+            "url": "https://www.gramedia.com/products/classroom-of-the-elite--2nd-year-vol-4",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512601071",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/r-olooe-yz.jpg",
+            "price": {
+              "current": 58500,
+              "original": 65000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Light Novel Classroom of the Elite - 2Nd Year 01",
+            "slug": "light-novel-classroom-of-the-elite--2nd-year-01",
+            "url": "https://www.gramedia.com/products/light-novel-classroom-of-the-elite--2nd-year-01",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602011",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/lc2y25h8cl.jpg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel Classroom of the Elite - 2nd Year 02",
+            "slug": "light-novel-classroom-of-the-elite--2nd-year-02",
+            "url": "https://www.gramedia.com/products/light-novel-classroom-of-the-elite--2nd-year-02",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602020",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/e4tzmc-0rl.jpg",
+            "price": {
+              "current": 88200,
+              "original": 98000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Light Novel Classroom of the Elite - 2nd Year 03",
+            "slug": "light-novel-classroom-of-the-elite-2nd-year-03",
+            "url": "https://www.gramedia.com/products/light-novel-classroom-of-the-elite-2nd-year-03",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602038",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/dlle6lt-zm.jpeg",
+            "price": {
+              "current": 107100,
+              "original": 119000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "3"
+          },
+          {
+            "title": "Light Novel Classroom of the Elite - 2nd Year 04",
+            "slug": "light-novel-classroom-of-the-elite-2nd-year-04",
+            "url": "https://www.gramedia.com/products/light-novel-classroom-of-the-elite-2nd-year-04",
+            "author": "Syougo Kinugasa",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "512602050",
+            "image": "https://cdn.gramedia.com/uploads/product-metas/natrr8--tl.jpg",
+            "price": {
+              "current": 107100,
+              "original": 119000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "4"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 8,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "query": "Hyouka",
+  "fetched_at": "2026-12-28T02:28:09.589Z",
+  "total_data": 3,
+  "product_count": 3,
+  "pages": [
+    {
+      "page": 1,
+      "url": "https://www.gramedia.com/ai/search?q=Hyouka&size=50&page=1",
+      "status": 200,
+      "response": {
+        "query": "Hyouka",
+        "results": [
+          {
+            "title": "Hyouka",
+            "slug": "hyouka-1",
+            "url": "https://www.gramedia.com/products/hyouka-1",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208363922",
+            "image": "https://cdn.gramedia.com/uploads/products/4v-x442kk1.jpg",
+            "price": {
+              "current": 99000,
+              "original": 99000,
+              "discount_percent": 0,
+              "currency": "IDR"
+            },
+            "in_stock": true,
+            "total_sold": "20+"
+          },
+          {
+            "title": "Approximating The Distance Between Two People (Hyouka 5)",
+            "slug": "approximating-the-distance-between-two-people-hyouka-5",
+            "url": "https://www.gramedia.com/products/approximating-the-distance-between-two-people-hyouka-5",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208070800",
+            "image": "https://cdn.gramedia.com/uploads/items/9786237351337.jpg",
+            "price": {
+              "current": 89100,
+              "original": 99000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "10+"
+          },
+          {
+            "title": "Even Though I'm Told I Now Have Wings (Hyouka 6)",
+            "slug": "even-though-im-told-i-now-have-wings-hyouka-6-1",
+            "url": "https://www.gramedia.com/products/even-though-im-told-i-now-have-wings-hyouka-6-1",
+            "author": "Yonezawa Honobu",
+            "format": "soft-cover",
+            "isbn": "",
+            "sku": "208080063",
+            "image": "https://cdn.gramedia.com/uploads/items/even_though.jpg",
+            "price": {
+              "current": 98100,
+              "original": 109000,
+              "discount_percent": 10,
+              "currency": "IDR"
+            },
+            "in_stock": false,
+            "total_sold": "7"
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "size": 50,
+          "total_data": 3,
+          "total_page": 1,
+          "has_next": false
+        }
+      }
+    }
+  ]
+}
