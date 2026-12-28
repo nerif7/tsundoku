@@ -7,7 +7,7 @@ use crate::commands::{ensure_series, prune_unused, row_to_book, save_book, valid
 use crate::isbn;
 use crate::db::{migrate, open_db, SCHEMA_VERSION};
 use crate::models::{Book, SeriesInfo, KINDS, SERIES_STATUSES};
-use rusqlite::{params, Connection, DatabaseName, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, MAIN_DB};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -368,8 +368,11 @@ pub fn read_import_file(path: &Path) -> Result<(Vec<Book>, Option<String>), Stri
     Ok((books, exported_at))
 }
 
+/// Isi file import: buku, waktu export (kalau ada), data seri.
+type ImportFile = (Vec<Book>, Option<String>, Vec<SeriesInfo>);
+
 /// Seperti `read_import_file`, ditambah data seri (kalau file menyimpannya).
-fn read_import_file_full(path: &Path) -> Result<(Vec<Book>, Option<String>, Vec<SeriesInfo>), String> {
+fn read_import_file_full(path: &Path) -> Result<ImportFile, String> {
     if is_sqlite_file(path) {
         return read_db_file(path).map(|(b, s)| (b, None, s));
     }
@@ -660,7 +663,7 @@ pub fn restore_backup(conn: &mut Connection, db_path: &Path, src: &Path) -> Resu
     }
     inspect_backup(src)?;
     let backup = backup_with_prefix(conn, db_path, "sebelum-pulihkan")?;
-    conn.restore(DatabaseName::Main, src, None::<fn(rusqlite::backup::Progress)>)
+    conn.restore(MAIN_DB, src, None::<fn(rusqlite::backup::Progress)>)
         .map_err(|e| format!("Gagal memulihkan: {e}"))?;
     migrate(conn).map_err(|e| format!("Backup dipulihkan, tetapi migrasi gagal: {e}"))?;
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0)).map_err(|e| e.to_string())?;

@@ -641,10 +641,10 @@ async fn cache_covers(app: AppHandle, only_id: Option<i64>) -> Result<CacheResul
     for (i, job) in jobs.into_iter().enumerate() {
         if i > 0 {
             // Jeda pendek supaya tidak membanjiri server gambar.
-            tokio_sleep(300).await;
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
         }
         let path = app.state::<DbPath>().0.clone();
-        let client = cloud_client.as_ref().map(|c| c.clone());
+        let client = cloud_client.clone();
         let j = job.clone();
         let fetched = tauri::async_runtime::spawn_blocking(move || covers::fetch(&j, &path, client.as_ref()))
             .await
@@ -660,13 +660,9 @@ async fn cache_covers(app: AppHandle, only_id: Option<i64>) -> Result<CacheResul
         }
     }
     if only_id.is_none() {
-        with_db(app, |conn, path| covers::prune_unused(conn, path)).await?;
+        with_db(app, covers::prune_unused).await?;
     }
     Ok(result)
-}
-
-async fn tokio_sleep(ms: u64) {
-    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
 }
 
 // ---------------------------------------------------------------- Pantau terbitan (Gramedia)

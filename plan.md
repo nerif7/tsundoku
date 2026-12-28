@@ -678,16 +678,18 @@ Integrasi API (AniList, Google Books) tidak dikerjakan, sesuai keputusan 16 Dese
 
 ### Selesai kalau
 
-- [ ] `books.db` asli bermigrasi ke v2 tanpa kehilangan satu buku atau field pun
-- [ ] Backup otomatis muncul di `backup\` dan di R2 setelah aplikasi dibuka
-- [ ] Dialog pengingat muncul saat menutup aplikasi hanya kalau ada perubahan
-- [ ] Backup tidak dibuat ulang kalau data tidak berubah
-- [ ] Semua backup lolos "Periksa semua backup"
-- [ ] 56 sampul tersimpan di `covers\` dan di R2
-- [ ] Pulihkan dari R2 di folder kosong mengembalikan data dan sampul
-- [ ] Hapus bisa dibatalkan dalam 5 detik; buku terhapus bisa ditambahkan kembali dari `terhapus.jsonl`
-- [ ] Export JSON v2 bisa di-import ke database kosong dengan hasil identik
-- [ ] CI hijau, CLAUDE.md diperbarui (schema, mekanisme backup, keputusan)
+Dicek saat rilis v0.4.0 (2026-12-24, rincian di CLAUDE.md → "Schema v2 tahap 7"):
+
+- [x] `books.db` asli bermigrasi ke v2 tanpa kehilangan satu buku atau field pun (Uji A: 56 buku, semua kolom sama persis)
+- [x] Backup otomatis muncul di `backup\` dan di R2 setelah aplikasi dibuka
+- [x] Dialog pengingat muncul saat menutup aplikasi hanya kalau ada perubahan (tes `pengingat_tutup_meringkas_perubahan`)
+- [x] Backup tidak dibuat ulang kalau data tidak berubah (tes `backup_dilewati_kalau_tidak_berubah_manual_selalu_dibuat`)
+- [ ] Semua backup lolos "Periksa semua backup" — ada tes otomatis (`manifest_rusak_dan_backup_rusak_ketahuan`), tapi belum tercatat dijalankan di folder harian
+- [x] 56 sampul tersimpan di `covers\` dan di R2
+- [x] Pulihkan dari R2 di folder kosong mengembalikan data dan sampul (Uji B)
+- [x] Hapus bisa dibatalkan dalam 5 detik; buku terhapus bisa ditambahkan kembali dari `terhapus.jsonl`
+- [x] Export JSON v2 bisa di-import ke database kosong dengan hasil identik (tes `export_json_lalu_import_ke_db_kosong`)
+- [x] CI hijau, CLAUDE.md diperbarui (schema, mekanisme backup, keputusan)
 
 ### Sambil menunggu
 

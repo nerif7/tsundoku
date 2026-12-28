@@ -10,16 +10,18 @@ use std::path::Path;
 pub const SCHEMA_VERSION: i64 = 2;
 
 /// Buka database aplikasi: buat tabel kalau belum ada, backup kalau perlu migrasi, lalu migrasi.
-pub fn init_db(path: &Path) -> Result<Connection> {
+/// Error berupa kalimat siap tampil (dipakai pesan saat aplikasi gagal dibuka).
+pub fn init_db(path: &Path) -> std::result::Result<Connection, String> {
     open_db(path, true)
 }
 
 /// Seperti `init_db`, dengan pilihan tanpa backup sebelum migrasi
 /// (untuk salinan sementara saat membaca file backup `.db`).
-pub(crate) fn open_db(path: &Path, backup_before_migrating: bool) -> Result<Connection> {
-    let mut conn = Connection::open(path)?;
+pub(crate) fn open_db(path: &Path, backup_before_migrating: bool) -> std::result::Result<Connection, String> {
+    let open_err = |e: rusqlite::Error| format!("Database tidak bisa dibuka: {e}");
+    let mut conn = Connection::open(path).map_err(open_err)?;
     // Mati selama migrasi (v2 membangun ulang tabel `books`), lalu dinyalakan permanen.
-    conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+    conn.execute_batch("PRAGMA foreign_keys = OFF").map_err(open_err)?;
     // Schema versi 0 (bentuk awal tabel). Kolom baru ditambahkan lewat migrasi di bawah,
     // supaya database lama dan database baru melewati jalur yang sama.
     conn.execute_batch(
@@ -40,25 +42,28 @@ pub(crate) fn open_db(path: &Path, backup_before_migrating: bool) -> Result<Conn
             created_at  DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at  DATETIME DEFAULT CURRENT_TIMESTAMP
         );",
-    )?;
+    )
+    .map_err(open_err)?;
     if backup_before_migrating {
-        backup_before_migration(&conn, path);
+        backup_before_migration(&conn, path)?;
     }
-    migrate(&mut conn)?;
-    conn.execute_batch("PRAGMA foreign_keys = ON")?;
+    migrate(&mut conn).map_err(|e| format!("Migrasi database gagal: {e}"))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON").map_err(open_err)?;
     Ok(conn)
 }
 
 /// Kalau database lama yang berisi data akan dimigrasi, salin dulu ke
-/// `backup/sebelum-migrasi-v<versi>_<tanggal>.db`. Gagal backup tidak menghentikan aplikasi.
-fn backup_before_migration(conn: &Connection, path: &Path) {
+/// `backup/sebelum-migrasi-v<versi>_<tanggal>.db`. Kalau backup gagal, migrasi **dibatalkan**
+/// (database tidak diubah): lebih baik aplikasi tidak terbuka daripada bermigrasi tanpa salinan.
+fn backup_before_migration(conn: &Connection, path: &Path) -> std::result::Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap_or(SCHEMA_VERSION);
     let count: i64 = conn.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0)).unwrap_or(0);
     if version < SCHEMA_VERSION && count > 0 {
-        if let Err(e) = backup_with_prefix(conn, path, &format!("sebelum-migrasi-v{version}")) {
-            eprintln!("Backup sebelum migrasi gagal: {e}");
-        }
+        backup_with_prefix(conn, path, &format!("sebelum-migrasi-v{version}")).map_err(|e| {
+            format!("Database perlu diperbarui ke versi baru, tapi backup sebelum pembaruan gagal ({e}). Pembaruan dibatalkan; database tidak diubah.")
+        })?;
     }
+    Ok(())
 }
 
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {
@@ -286,6 +291,29 @@ fn migrate_v1_series(tx: &Transaction) -> Result<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- settings
+
+/// Nilai pengaturan di tabel `settings`. **Jangan simpan kunci/token di sini** (ikut backup).
+pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, String> {
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())
+}
+
+pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [key, value],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn delete_setting(conn: &Connection, key: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM settings WHERE key = ?1", [key]).map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +348,43 @@ mod tests {
              PRAGMA user_version = 1;",
         )
         .unwrap();
+    }
+
+    #[test]
+    fn migrasi_dibatalkan_kalau_backup_gagal() {
+        let dir = temp_dir("backup_gagal");
+        let db = dir.join("books.db");
+        make_v1(&db);
+        // `backup` berupa file, jadi folder backup tidak bisa dibuat
+        fs::write(backup_dir(&db), b"bukan folder").unwrap();
+        let err = init_db(&db).map(|_| ()).unwrap_err();
+        assert!(err.contains("Pembaruan dibatalkan"), "{err}");
+
+        // Database tetap v1 dengan isi yang sama
+        let c = Connection::open(&db).unwrap();
+        let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 1);
+        let n: i64 = c.query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 5);
+        drop(c);
+
+        // Setelah folder backup bisa dibuat, migrasi berjalan seperti biasa
+        fs::remove_file(backup_dir(&db)).unwrap();
+        let conn = init_db(&db).unwrap();
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(v, 2);
+        assert_eq!(all_books(&conn).unwrap().len(), 5);
+    }
+
+    #[test]
+    fn database_rusak_memberi_pesan() {
+        let dir = temp_dir("rusak");
+        let db = dir.join("books.db");
+        fs::write(&db, "ini bukan database SQLite, hanya teks yang cukup panjang untuk header").unwrap();
+        let err = init_db(&db).map(|_| ()).unwrap_err();
+        assert!(err.starts_with("Database tidak bisa dibuka"), "{err}");
+        // File asli tidak disentuh
+        assert!(fs::read_to_string(&db).unwrap().starts_with("ini bukan database"));
     }
 
     #[test]
@@ -517,27 +582,4 @@ mod tests {
         let fk: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
         assert_eq!(fk, 0);
     }
-}
-
-// ---------------------------------------------------------------- settings
-
-/// Nilai pengaturan di tabel `settings`. **Jangan simpan kunci/token di sini** (ikut backup).
-pub fn get_setting(conn: &Connection, key: &str) -> Result<Option<String>, String> {
-    use rusqlite::OptionalExtension;
-    conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-        .optional()
-        .map_err(|e| e.to_string())
-}
-
-pub fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
-    conn.execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [key, value],
-    )
-    .map(|_| ())
-    .map_err(|e| e.to_string())
-}
-
-pub fn delete_setting(conn: &Connection, key: &str) -> Result<(), String> {
-    conn.execute("DELETE FROM settings WHERE key = ?1", [key]).map(|_| ()).map_err(|e| e.to_string())
 }

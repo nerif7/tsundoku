@@ -1,6 +1,6 @@
 [package]
 name = "tsundoku"
-version = "0.5.0"
+version = "0.5.1"
 description = "Tsundoku — koleksi buku pribadi (light novel & manga)"
 authors = ["nerif7"]
 edition = "2021"
@@ -22,7 +22,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
 regex = "1"
 tauri-plugin-dialog = "2"
 sha2 = "0.10"
@@ -30,4 +30,8 @@ hmac = "0.12"
 base64 = "0.22"
 ureq = "2"
 keyring = { version = "3", features = ["windows-native"] }
+# Sudah ikut lewat plugin dialog; dipakai langsung untuk pesan saat database gagal dibuka (sebelum jendela ada).
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
+# Sudah ikut lewat Tauri; dipakai langsung hanya untuk jeda antarunduhan sampul.
+tokio = { version = "1", features = ["time"] }
 
