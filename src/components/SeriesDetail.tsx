@@ -1,6 +1,6 @@
 import { kindLabel, seriesStatusLabel, type Book, type BookFormData } from "../types";
 import { useBookStore, findSeries } from "../store/bookStore";
-import { formatVolume, missingInfo } from "../lib/series";
+import { formatVolume, missingInfo, volumeRanges } from "../lib/series";
 import { GenreChips } from "./TagInput";
 import { BookGridCard } from "./BookGridCard";
 import { nextVolumePreset, type SeriesGroup } from "./SeriesView";
@@ -112,8 +112,7 @@ export function SeriesDetail({ name, allBooks, onBack, onEdit, onAddNext, onEdit
         )}
         {missing && info?.follow !== false && (
           <p className="text-sm text-accent mt-3">
-            Belum punya: Vol. {formatVolume(missing.from)}
-            {missing.to > missing.from ? `–${formatVolume(missing.to)}` : ""} sudah terbit
+            Belum punya: Vol. {volumeRanges(missing.volumes)} sudah terbit
             {missing.inWishlist > 0 ? ` (${missing.inWishlist} ada di wishlist)` : ""}.
           </p>
         )}

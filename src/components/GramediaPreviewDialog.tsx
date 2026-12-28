@@ -14,7 +14,7 @@ import {
   type GramediaSeriesPreview,
   type WishItem,
 } from "../lib/dataApi";
-import { formatVolume } from "../lib/series";
+import { formatVolume, volumeRanges } from "../lib/series";
 import { errorMessage, useBookStore } from "../store/bookStore";
 import { Dialog } from "./Dialog";
 
@@ -32,26 +32,6 @@ const REASON: Record<GramediaReason, string> = {
 
 const LINE = { light_novel: 'judul berawalan "Light Novel"', plain: "judul tanpa awalan" } as const;
 const LINE_SHORT = { light_novel: "Light Novel", plain: "Tanpa awalan" } as const;
-
-/** [1,2,3,4,4.5,5,7] → "1–4, 4.5, 5, 7" */
-export function volumeRanges(vols: number[]): string {
-  const sorted = [...vols].sort((a, b) => a - b);
-  const parts: string[] = [];
-  let i = 0;
-  while (i < sorted.length) {
-    let j = i;
-    while (
-      j + 1 < sorted.length &&
-      Number.isInteger(sorted[j]) &&
-      Number.isInteger(sorted[j + 1]) &&
-      sorted[j + 1] === sorted[j] + 1
-    ) j++;
-    parts.push(j - i >= 2 ? `${formatVolume(sorted[i])}–${formatVolume(sorted[j])}` : formatVolume(sorted[i]));
-    if (j - i === 1) parts.push(formatVolume(sorted[j]));
-    i = j + 1;
-  }
-  return parts.join(", ");
-}
 
 type Verdict = "saran" | "baru" | "gagal" | "cocok" | "manual" | "kosong" | "menunggu" | "dilewati";
 
