@@ -17,6 +17,8 @@
     // Bucket yang sama dengan sinkron di aplikasi Windows. Worker hanya membaca.
     { "binding": "BUCKET", "bucket_name": "tsundoku" }
   ],
+  // Cloudflare Images: mengecilkan sampul untuk HP (/api/thumbs). Paket Images Free cukup.
+  "images": { "binding": "IMAGES" },
   "workers_dev": true,
   // URL pratinjau per versi dimatikan: cukup satu alamat yang dijaga Access.
   "preview_urls": false

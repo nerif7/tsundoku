@@ -66,6 +66,7 @@ Get `tsundoku.exe` from [Releases](https://github.com/nerif7/tsundoku/releases) 
 
 [`viewer/`](./viewer) is a separate web app (PWA) for looking at the collection on Android:
 - shelves per series, missing volumes, a wishlist and shopping list, book details with a large ISBN, and search;
+- covers on shelves are scaled down to 300 px by Cloudflare Images (about 9× less data than the originals);
 - usable offline after the first visit.
 
 It runs as a Cloudflare Worker that reads the R2 snapshot and covers through a binding. The phone never holds R2 keys, and the Worker has no route that writes anything. Cloudflare Access (one-time PIN by email) sits in front of it, and the Worker checks the Access token again on every data request.
@@ -79,7 +80,7 @@ See [`viewer/README.md`](./viewer/README.md) for development and deployment.
 | Desktop shell | [Tauri 2](https://tauri.app/) |
 | Backend | Rust: [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite), regex, sha2/hmac (signing & fingerprints), ureq (HTTP), keyring (Credential Manager), tauri-plugin-dialog |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand |
-| Phone viewer | Cloudflare Workers + static assets + R2 binding, React, Tailwind, service worker |
+| Phone viewer | Cloudflare Workers + static assets + R2 and Images bindings, React, Tailwind, service worker |
 
 ## Prerequisites
 
@@ -189,7 +190,6 @@ tsundoku/
 The full plan, decisions and development log are in [`CLAUDE.md`](./CLAUDE.md) and [`plan.md`](./plan.md) (Indonesian). Ideas on the list:
 
 - Scanning an ISBN barcode with the phone camera to check "do I own this?"
-- Smaller cover thumbnails for the phone viewer
 - A dated backup list in the local restore dialog, and an optional second local backup folder
 - "Add to wishlist" straight from the "+ Vol. N" slot on a shelf
 - Keyboard shortcuts (`Ctrl+N`, `/`, `Esc`)

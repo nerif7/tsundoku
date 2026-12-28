@@ -4,12 +4,12 @@
  * - Halaman: coba jaringan dulu (supaya login Access yang habis tetap diarahkan ke
  *   halaman login); kalau offline atau lambat, pakai salinan terakhir.
  * - /assets/*: nama file berisi hash, jadi cukup disimpan sekali.
- * - /api/covers/*: nama file = hash isi sampul, jadi disimpan sekali dan dipakai offline.
+ * - /api/covers/* dan /api/thumbs/*: nama file = hash isi sampul, jadi disimpan sekali dan dipakai offline.
  * - /api/snapshot tidak disentuh di sini; aplikasi menyimpan salinannya sendiri.
  */
 const SHELL = "tsundoku-shell-v1";
 const ASSETS = "tsundoku-assets-v1";
-const COVERS = "tsundoku-covers-v1";
+const COVERS = "tsundoku-covers-v2"; // v2: sampul kecil (thumbs); v1 berisi ukuran asli, dibuang saat aktif
 const KEEP = [SHELL, ASSETS, COVERS, "tsundoku-data-v1"];
 
 // Simpan halaman + JS/CSS + font sejak awal, supaya bisa dibuka offline
@@ -60,7 +60,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(page(req));
   } else if (url.pathname.startsWith("/assets/")) {
     event.respondWith(cacheFirst(ASSETS, req));
-  } else if (url.pathname.startsWith("/api/covers/")) {
+  } else if (url.pathname.startsWith("/api/covers/") || url.pathname.startsWith("/api/thumbs/")) {
     event.respondWith(cacheFirst(COVERS, req));
   } else if (url.pathname.startsWith("/icons/") || url.pathname === "/manifest.webmanifest") {
     event.respondWith(cacheFirst(SHELL, req));
