@@ -140,7 +140,8 @@ tsundoku/
 │   │   ├── db.rs             # init_db + migrasi schema (PRAGMA user_version) + backup sebelum migrasi
 │   │   ├── backup.rs         # Mesin backup lokal: sidik jari, snapshot terverifikasi, manifest.json, retensi, pengingat tutup + tes
 │   │   ├── cloud.rs          # Cloudflare R2: SigV4, klien S3 (put/get/delete/list), sync antrean, retensi di R2, kunci di Credential Manager + tes
-│   │   ├── covers.rs         # Sampul lokal: unduh/dekode, cek jenis gambar, simpan covers\<sha256>.<ext>, rapikan yang tak terpakai + tes
+│   │   ├── gramedia.rs           # Pantau terbitan: penyaring hasil /ai/search Gramedia (murni, belum dipakai command)
+│   ├── covers.rs         # Sampul lokal: unduh/dekode, cek jenis gambar, simpan covers\<sha256>.<ext>, rapikan yang tak terpakai + tes
 │   │   ├── data.rs           # Backup (VACUUM INTO), pulihkan (backup API), export JSON/CSV, import JSON/.db + tes
 │   │   ├── series.rs         # Deteksi seri/volume dari judul (dipakai migrasi v1)
 │   │   └── commands.rs       # CRUD buku & seri (save_book, save_series) + validasi + get_series / get_tags / update_series + backup_db / open_backup_folder / export_books / preview_import / apply_import / pick_restore_file / apply_restore
@@ -414,6 +415,13 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Deploy (2026-12-24, Node 26 — Wrangler butuh Node ≥ 22.19): Worker `tsundoku` di subdomain workers.dev akun (subdomain sengaja tidak diganti karena dipakai juga Worker lain, `vg-collection-sync`); bindings `BUCKET` (R2 `tsundoku`) dan `ASSETS`; Previews mati
 - [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
 - [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
+
+### 2026-12-28 — pantau terbitan Gramedia, tahap 0–1 (branch `feat/pantau-terbitan`)
+- [x] Keputusan user: Special Set = bukti volume ada (digabung per nomor); seri tanpa nomor = "pantau manual + judul baru"; branch harus matang (rincian `plan.md` → D15)
+- [x] Tahap 0: `scripts/gramedia-fixtures.mjs` (dijalankan user) → 14 jawaban mentah `/ai/search` di `src-tauri/tests/fixtures/gramedia/` (12 seri + "Yonezawa Honobu" + nama Rascal lengkap). Temuan: `(Akhir)` = akhir arc (judul tidak boleh mengubah status seri); CotE 2nd Year juga punya komik; satu volume bisa dua SKU; kode SKU tampaknya memuat lini (hanya pemeriksa silang)
+- [x] Tahap 1: `src-tauri/src/gramedia.rs` — penyaring murni (tanpa jaringan/DB): `normalize`, `guess_line`, `analyze` (lini judul, kata kunci + batas kata, seri saudara `- …`, token volume `001`/`Vol. 1`/`Ep. 1`/`4.5`, varian Special Set/+ Merchandise digabung, SKU dobel), `sku_kind` (peringatan saja), `suggest` (hanya naik), `parse_response` (JSON aneh = error). Modul belum dipanggil dari command (`#![allow(dead_code)]` sampai tahap 2)
+- [x] Tes 20 (semua memakai fixture asli): 12 seri cocok dengan koleksi (CotE 1–5 + 4.5, SAO 1–11 dengan vol 10 hanya Special Set, Eminence 1–6, Eighty Six 1–6, …), komik tidak pernah lolos (dicek lewat SKU di 7 seri), Hyouka & Rascal tanpa nomor ditebak, saran tidak pernah turun/sama, jawaban HTML/rusak ditolak. `cargo test` 63 lolos, clippy bersih untuk modul ini
+- Berikutnya: tahap 2 — pratinjau hanya-baca (command Rust yang mengambil dari Gramedia + dialog)
 
 ### 2026-12-25 — sampul kecil di tampilan HP (viewer 0.1.1)
 - [x] Keputusan user: dikecilkan oleh Cloudflare (bukan aplikasi Windows), lebar ±300 px

@@ -5,6 +5,7 @@ mod commands;
 mod data;
 mod isbn;
 mod db;
+mod gramedia;
 mod models;
 mod series;
 
