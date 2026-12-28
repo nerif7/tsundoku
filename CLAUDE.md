@@ -416,6 +416,11 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
 - [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
 
+### 2026-12-28 — perbaikan teknis (branch `chore/teknis`)
+- [x] **CSP** menggantikan `csp: null` (rincian di "Catatan teknis"). Diuji di sandbox dengan build tampilan + kebijakan yang sama: 56 sampul (web & file lokal), font, pratinjau file di form, dialog Pantau terbitan → tanpa pelanggaran; skrip sisipan & iframe asing terblokir. Konfigurasi lolos validasi `cargo build` (CSP tertanam di exe)
+- [x] Checklist "Selesai kalau" schema v2 di `plan.md` dicentang dengan buktinya; "Periksa semua backup" di folder harian belum tercatat dijalankan
+- Keputusan user: versi Rust **tidak dikunci** (laptop & CI ikut stable terbaru; `rustup update` sesekali, mis. sebelum rilis); deploy viewer lewat GitHub Actions **tidak dibuat** (butuh token Cloudflare di GitHub Secrets; `npm run deploy` dari laptop cukup); pindai barcode ISBN di HP **di-hold** (koleksi masih belasan seri)
+
 ### 2026-12-28 — pantau terbitan Gramedia, tahap 0–1 (branch `feat/pantau-terbitan`)
 - [x] Keputusan user: Special Set = bukti volume ada (digabung per nomor); seri tanpa nomor = "pantau manual + judul baru"; branch harus matang (rincian `plan.md` → D15)
 - [x] Tahap 0: `scripts/gramedia-fixtures.mjs` (dijalankan user) → 14 jawaban mentah `/ai/search` di `src-tauri/tests/fixtures/gramedia/` (12 seri + "Yonezawa Honobu" + nama Rascal lengkap). Temuan: `(Akhir)` = akhir arc (judul tidak boleh mengubah status seri); CotE 2nd Year juga punya komik; satu volume bisa dua SKU; kode SKU tampaknya memuat lini (hanya pemeriksa silang)
@@ -512,4 +517,4 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - Field `description` ada di schema & tipe tetapi belum ada di form (ditunda).
 - `identifier` di `tauri.conf.json` sengaja tetap `com.bookmanager.app`: dipakai untuk app data dir (fallback lokasi DB). Mengubahnya = DB di app data dir lama tidak ditemukan.
 - Field `app` di export JSON tetap `"book_manager"` (tidak divalidasi saat import; dibiarkan supaya file lama & baru seragam).
-- `csp: null` di `tauri.conf.json` — set CSP kalau nanti memuat konten luar.
+- CSP di `tauri.conf.json` (sejak branch `chore/teknis`, 2026-12-28): skrip hanya dari app, tanpa iframe/object, `connect-src` hanya IPC (jaringan Gramedia/R2/sampul lewat Rust, bukan tampilan), gambar dari `https:`/`http:`/`data:`/`blob:`/protokol `cover`. `devCsp` sama + `ws://localhost:1420` (HMR Vite). `dangerousDisableAssetCspModification: ["style-src"]` supaya Tauri tidak menambah hash ke `style-src` (hash membuat `'unsafe-inline'` diabaikan). Kalau menambah sumber baru di tampilan (fetch langsung, font/iframe luar), sesuaikan CSP-nya
