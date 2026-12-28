@@ -143,7 +143,7 @@ tsundoku/
 │   ├── icons/icon-source.svg # Sumber ikon; semua icons/*.png, .ico, .icns dibuat darinya
 │   └── tauri.conf.json       # productName "Tsundoku", versi, jendela, bundle NSIS
 ├── viewer/                   # Tampilan Android (PWA, hanya melihat), paket npm sendiri — lihat viewer/README.md
-│   ├── worker/index.ts       # Worker: /api/snapshot & /api/covers/<hash> dari R2 (binding), cek JWT Access
+│   ├── worker/index.ts       # Worker: /api/snapshot, /api/covers/<hash> (asli) & /api/thumbs/<hash> (300 px WebP via Images) dari R2, cek JWT Access
 │   ├── wrangler.jsonc        # Nama Worker `tsundoku`, assets ./dist, R2 `tsundoku`; tanpa rahasia
 │   ├── src/                  # React + Tailwind: data.ts (snapshot, salinan offline, rak, volume belum punya, cari), router.ts, screens/
 │   └── public/               # sw.js (offline), manifest, ikon PWA (dari icon-source.svg)
@@ -410,6 +410,13 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Deploy (2026-12-24, Node 26 — Wrangler butuh Node ≥ 22.19): Worker `tsundoku` di subdomain workers.dev akun (subdomain sengaja tidak diganti karena dipakai juga Worker lain, `vg-collection-sync`); bindings `BUCKET` (R2 `tsundoku`) dan `ASSETS`; Previews mati
 - [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
 - [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
+
+### 2026-12-25 — sampul kecil di tampilan HP (viewer 0.1.1)
+- [x] Keputusan user: dikecilkan oleh Cloudflare (bukan aplikasi Windows), lebar ±300 px
+- [x] Worker: rute `/api/thumbs/<hash>.<ext>` → sampul dari R2 dikecilkan lewat binding **Cloudflare Images** (`"images": {"binding": "IMAGES"}` di `wrangler.jsonc`), `width 300, fit scale-down`, WebP kualitas 78. AVIF (input AVIF hanya paket Enterprise) dan GIF dikirim apa adanya; kalau pengecilan gagal (format, kuota) → sampul asli. Paket Images Free: 5.000 transformasi unik/bulan, ditagih per kombinasi gambar+parameter, jadi ±56 per bulan
+- [x] Tampilan: rak, daftar, grid seri pakai `/api/thumbs/`, detail buku pakai `/api/covers/` (urutan cadangan: kecil → asli → link → pengganti). Service worker: cache sampul `tsundoku-covers-v2` (v1 berisi ukuran asli, dibuang otomatis)
+- [x] Uji `wrangler dev` (Images disimulasikan lokal): 56 sampul 16,9 MB → 1,93 MB (49 WebP + 7 AVIF asli), contoh 300×439; rak memuat 56 `thumbs`, 0 `covers`; detail memuat 1 `covers`; screenshot 3x tetap tajam
+- Deploy: `npx wrangler login` → `npm run deploy` (binding Images ikut otomatis)
 
 ---
 

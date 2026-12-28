@@ -13,11 +13,13 @@ function placeholderColor(seed: string) {
 }
 
 /**
- * Sampul buku: file di R2 → link asli → sampul pengganti (urutan sama dengan aplikasi Windows).
+ * Sampul buku: file di R2 (kecil di rak, asli di detail) → link asli → sampul pengganti.
  * Pita kuning = sedang dibaca, garis hijau bawah = selesai, garis putus = wishlist.
  */
 export function Cover({ book, className = "", big = false }: { book: Book; className?: string; big?: boolean }) {
+  // Rak & daftar: sampul kecil dulu (hemat data); detail buku: ukuran asli.
   const sources = [
+    book.cover_file && !big ? `/api/thumbs/${book.cover_file}` : null,
     book.cover_file ? `/api/covers/${book.cover_file}` : null,
     book.cover_url && /^https?:\/\//.test(book.cover_url) ? book.cover_url : null,
   ].filter((x): x is string => !!x);

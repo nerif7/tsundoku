@@ -27,7 +27,8 @@ function devData(): Plugin {
             res.end(await readFile(join(dir, "tsundoku-terbaru.json")));
             return;
           }
-          const m = path.match(/^\/api\/covers\/([0-9a-f]{64})\.(jpg|png|webp|gif|avif)$/);
+          // Saat dev, sampul kecil = sampul asli (pengecilan hanya di Worker).
+          const m = path.match(/^\/api\/(?:covers|thumbs)\/([0-9a-f]{64})\.(jpg|png|webp|gif|avif)$/);
           if (m) {
             res.setHeader("Content-Type", types[m[2]]);
             res.end(await readFile(join(dir, "covers", `${m[1]}.${m[2]}`)));

@@ -7,6 +7,11 @@ Windows app uploads to R2:
 - `snapshot/tsundoku-terbaru.json`: full JSON export (format v2)
 - `covers/<sha256>.<ext>`: local cover files
 
+Shelves and lists use covers scaled down to 300 px wide (WebP) by the
+Cloudflare Images binding (`/api/thumbs/…`); book details use the original
+(`/api/covers/…`). AVIF and GIF covers are always sent as they are. If scaling
+fails (for example when the free monthly quota is used up), the original is sent.
+
 The phone never holds R2 keys: the Worker reads R2 through a binding, and it has
 no route that writes or deletes anything. Cloudflare Access (one-time PIN by email)
 sits in front of the Worker, and the Worker validates the Access JWT on every
@@ -17,8 +22,8 @@ sits in front of the Worker, and the Worker validates the Access JWT on every
 
 ```
 viewer/
-├── worker/index.ts      # /api/snapshot, /api/covers/<hash>.<ext>, Access JWT check
-├── wrangler.jsonc       # Worker config: assets + R2 binding (no secrets)
+├── worker/index.ts      # /api/snapshot, /api/covers/<hash>.<ext>, /api/thumbs/<hash>.<ext>, Access JWT check
+├── wrangler.jsonc       # Worker config: assets, R2 and Images bindings (no secrets)
 ├── src/                 # React + Tailwind (Washi theme copied from ../src/index.css)
 │   ├── data.ts          # snapshot types, offline copy, shelves, missing volumes, search
 │   ├── router.ts        # hash routes (#/seri/<name>, #/buku/<id>) + scroll memory

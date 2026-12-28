@@ -3,7 +3,10 @@
  *
  * Tugasnya sempit:
  * - `GET /api/snapshot`          → isi `snapshot/tsundoku-terbaru.json` dari R2
- * - `GET /api/covers/<hash>.<ext>` → satu sampul dari `covers/` di R2
+ * - `GET /api/covers/<hash>.<ext>` → satu sampul dari `covers/` di R2 (ukuran asli, untuk detail buku)
+ * - `GET /api/thumbs/<hash>.<ext>` → sampul yang sama, dikecilkan ke lebar 300 px (WebP) lewat
+ *   binding Cloudflare Images, untuk rak dan daftar. Kalau tidak bisa dikecilkan (mis. AVIF, yang
+ *   hanya diterima paket Enterprise, atau kuota gratis habis), dikirim versi aslinya.
  * Semua halaman lain (HTML, JS, CSS, ikon) dilayani langsung oleh Workers Assets.
  *
  * R2 dibaca lewat binding, jadi HP tidak pernah memegang kunci R2.
@@ -19,6 +22,8 @@
 export interface Env {
   BUCKET: R2Bucket;
   ASSETS: Fetcher;
+  /** Binding Cloudflare Images untuk mengecilkan sampul (gratis 5.000 transformasi unik/bulan). */
+  IMAGES?: ImagesBinding;
   /** Contoh: https://nama-tim.cloudflareaccess.com (secret, tidak ada di repo) */
   ACCESS_TEAM_DOMAIN?: string;
   /** "Application Audience (AUD) Tag" aplikasi Access (secret) */
@@ -56,6 +61,9 @@ export default {
     const cover = url.pathname.match(/^\/api\/covers\/([^/]+)$/);
     if (cover) return coverFile(env, cover[1]);
 
+    const thumb = url.pathname.match(/^\/api\/thumbs\/([^/]+)$/);
+    if (thumb) return thumbFile(env, thumb[1]);
+
     return json({ error: "Tidak ditemukan." }, 404);
   },
 } satisfies ExportedHandler<Env>;
@@ -88,6 +96,34 @@ async function coverFile(env: Env, name: string): Promise<Response> {
       ...securityHeaders,
     },
   });
+}
+
+/** Lebar sampul kecil: cukup tajam untuk grid 3 kolom di layar HP 3x. */
+const THUMB_WIDTH = 300;
+
+async function thumbFile(env: Env, name: string): Promise<Response> {
+  if (!COVER_RE.test(name)) return json({ error: "Nama sampul tidak sah." }, 400);
+  const ext = name.slice(name.lastIndexOf(".") + 1);
+  // AVIF hanya bisa dikecilkan di paket Enterprise; GIF bisa beranimasi. Kirim aslinya saja.
+  if (!env.IMAGES || ext === "avif" || ext === "gif") return coverFile(env, name);
+
+  const obj = await env.BUCKET.get(`covers/${name}`);
+  if (!obj) return json({ error: "Sampul tidak ada." }, 404);
+  try {
+    const result = await env.IMAGES.input(obj.body)
+      .transform({ width: THUMB_WIDTH, fit: "scale-down" })
+      .output({ format: "image/webp", quality: 78 });
+    return new Response(result.image(), {
+      headers: {
+        "Content-Type": result.contentType(),
+        "Cache-Control": "private, max-age=31536000, immutable",
+        ...securityHeaders,
+      },
+    });
+  } catch {
+    // Gagal dikecilkan (format tidak didukung, kuota habis, dsb.): kirim ukuran asli.
+    return coverFile(env, name);
+  }
 }
 
 // ------------------------------------------------------------------ Access
