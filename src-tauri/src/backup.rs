@@ -114,25 +114,25 @@ pub fn fingerprint(conn: &Connection) -> Result<String, String> {
         let cols = stmt.column_count();
         let mut rows = stmt.query([]).map_err(e)?;
         while let Some(row) = rows.next().map_err(e)? {
-            h.update([b'R']);
+            h.update(b"R");
             for i in 0..cols {
                 match row.get_ref(i).map_err(e)? {
-                    ValueRef::Null => h.update([b'N']),
+                    ValueRef::Null => h.update(b"N"),
                     ValueRef::Integer(v) => {
-                        h.update([b'I']);
+                        h.update(b"I");
                         h.update(v.to_le_bytes());
                     }
                     ValueRef::Real(v) => {
-                        h.update([b'F']);
+                        h.update(b"F");
                         h.update(v.to_le_bytes());
                     }
                     ValueRef::Text(t) => {
-                        h.update([b'T']);
+                        h.update(b"T");
                         h.update((t.len() as u64).to_le_bytes());
                         h.update(t);
                     }
                     ValueRef::Blob(b) => {
-                        h.update([b'B']);
+                        h.update(b"B");
                         h.update((b.len() as u64).to_le_bytes());
                         h.update(b);
                     }

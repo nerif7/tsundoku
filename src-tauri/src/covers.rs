@@ -254,10 +254,8 @@ pub fn prune_unused(conn: &Connection, db_path: &Path) -> Result<usize, String> 
             .map(|t| SystemTime::now().duration_since(t).unwrap_or_default() > limit)
             .unwrap_or(false);
         let stale_tmp = name.ends_with(".tmp") && is_valid_name(name.trim_end_matches(".tmp"));
-        if stale_tmp || (is_valid_name(&name) && !used.contains(&name) && old) {
-            if fs::remove_file(e.path()).is_ok() {
-                deleted += 1;
-            }
+        if (stale_tmp || (is_valid_name(&name) && !used.contains(&name) && old)) && fs::remove_file(e.path()).is_ok() {
+            deleted += 1;
         }
     }
     Ok(deleted)

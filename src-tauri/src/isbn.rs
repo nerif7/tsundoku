@@ -23,7 +23,7 @@ fn valid_isbn13(s: &str) -> bool {
         .enumerate()
         .map(|(i, b)| (b - b'0') as u32 * if i % 2 == 0 { 1 } else { 3 })
         .sum();
-    sum % 10 == 0
+    sum.is_multiple_of(10)
 }
 
 fn valid_isbn10(s: &str) -> bool {
@@ -42,7 +42,7 @@ fn valid_isbn10(s: &str) -> bool {
         .map(|(i, d)| (d - b'0') as u32 * (10 - i as u32))
         .sum::<u32>()
         + last;
-    sum % 11 == 0
+    sum.is_multiple_of(11)
 }
 
 /// Berbentuk ISBN-10 (9 digit + digit/X) atau ISBN-13 (13 digit)?

@@ -46,9 +46,16 @@ pub fn run() {
                 });
             std::fs::create_dir_all(&db_dir).ok();
             let db_path = db_dir.join("books.db");
-            let conn = db::init_db(&db_path).expect("failed to initialize database");
+            let conn = match db::init_db(&db_path) {
+                Ok(conn) => conn,
+                Err(e) => startup_failed(&db_path, &e),
+            };
             app.manage(DbState(Mutex::new(conn)));
             app.manage(DbPath(db_path));
+            // Jendela dibuat di sini (`"create": false` di tauri.conf.json), baru setelah database siap:
+            // kalau database gagal dibuka, hanya kotak pesan yang muncul, tanpa jendela yang memanggil perintah.
+            let window = app.config().app.windows.first().ok_or("konfigurasi jendela tidak ada")?;
+            tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -97,4 +104,22 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+/// Database tidak bisa dibuka saat aplikasi mulai: tampilkan pesan lalu keluar.
+/// Exe rilis tidak punya jendela konsol, jadi tanpa ini aplikasi hanya tertutup tanpa penjelasan.
+fn startup_failed(db_path: &std::path::Path, error: &str) -> ! {
+    let backup = crate::data::backup_dir(db_path);
+    let text = format!(
+        "Tsundoku tidak bisa membuka koleksimu.\n\n{error}\n\nFile: {}\n\nYang bisa dicoba:\n- Pastikan folder aplikasi bisa ditulis dan disk tidak penuh, lalu buka lagi.\n- Kalau books.db rusak: pindahkan dulu books.db ke tempat lain, salin backup terbaru dari folder\n  {}\n  ke folder aplikasi, ganti namanya menjadi books.db, lalu buka lagi.",
+        db_path.display(),
+        backup.display()
+    );
+    rfd::MessageDialog::new()
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Tsundoku")
+        .set_description(text)
+        .set_buttons(rfd::MessageButtons::Ok)
+        .show();
+    std::process::exit(1)
 }
