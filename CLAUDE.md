@@ -416,7 +416,7 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 - [x] Access: Zero Trust Free; Worker → tab Security → Enable access, **All traffic**, sesi **7 hari**; kebijakan `Cloudflare account members` + `Owner only` (Include → Emails = email user); login methods aplikasi: Cloudflare + **One-time PIN**; tiga secret `ACCESS_*` terpasang
 - [x] Dicek user: login kode email di Incognito → rak tampil dengan data & sampul; terpasang di HP; `wrangler logout` setelahnya (viewer tetap jalan)
 
-### 2026-12-28 — perbaikan teknis (branch `chore/teknis`)
+### 2026-12-28 — perbaikan teknis, rilis `v0.5.1` (merge `chore/teknis` → `main` sebagai `3d631b9`, branch dihapus, tag & Release dipublish)
 - [x] **CSP** menggantikan `csp: null` (rincian di "Catatan teknis"). Diuji di sandbox dengan build tampilan + kebijakan yang sama: 56 sampul (web & file lokal), font, pratinjau file di form, dialog Pantau terbitan → tanpa pelanggaran; skrip sisipan & iframe asing terblokir. Konfigurasi lolos validasi `cargo build` (CSP tertanam di exe)
 - [x] Checklist "Selesai kalau" schema v2 di `plan.md` dicentang dengan buktinya; "Periksa semua backup" di folder harian belum tercatat dijalankan
 - [x] Analisis kode (2026-12-28) → diperbaiki di branch yang sama, rilis **v0.5.1**:
@@ -484,6 +484,7 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
 
 - **Bahasa**: UI dan CLAUDE.md dalam Bahasa Indonesia; README.md dalam bahasa Inggris (diperbarui menyeluruh untuk v0.4.0 + viewer pada 2026-12-24; perbarui setiap ada fitur yang terlihat pengguna).
 - **Database dev**: `src-tauri/target/debug/books.db` (folder yang sama dengan `.exe` dev). Backup dulu sebelum menjalankan versi yang membawa migrasi.
+  - **`cargo clean` ikut menghapus database dev** (`target\debug\books.db`, `backup\`, `covers\`). Salin ketiganya ke luar `target` dulu, jalankan `cargo clean`, lalu `cargo build` dan salin balik **sebelum** `npm run tauri dev` (kalau tidak, app dev membuat `books.db` kosong). `target` bisa tumbuh belasan GB setelah dependensi sering berganti versi (2026-12-28: 18,7 GiB); `cargo clean` sesekali setelah rilis cukup
 - **Migrasi schema**: tambah blok `if version < N { ... }` di `db.rs` → `migrate`, dalam transaksi. Jangan ubah `CREATE TABLE` v0. Uji migrasi terhadap salinan DB asli, termasuk menjalankannya dua kali.
 - **Deteksi seri** ada di dua tempat yang harus selalu sama: `src-tauri/src/series.rs` (migrasi) dan `src/lib/series.ts` (form). Pola yang dikenali: `Vol. N`, `Volume N`, `Ep. N`, atau angka 1–3 digit (boleh desimal) setelah nama seri yang diikuti spasi, `:`, `-`, atau akhir judul. Unit test ada di `series.rs`.
 - **Cek sebelum commit**: `npx tsc --noEmit`, `npm run build`, `cargo check` / `cargo test` di `src-tauri`, lalu coba `npm run tauri dev`. Uji dengan DB asli (pada salinan): `BOOK_MANAGER_TEST_DB=<path> cargo test -- --ignored --nocapture` (tambahkan `BOOK_MANAGER_TEST_DB_OLD=<db lama>` untuk menguji pulihkan dari schema lama).
