@@ -669,6 +669,25 @@ async fn tokio_sleep(ms: u64) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
 }
 
+// ---------------------------------------------------------------- Pantau terbitan (Gramedia)
+
+/// Pratinjau hanya-baca: cek seri yang diikuti di Gramedia dan tampilkan hasil penyaring.
+/// Database hanya dibaca sebentar di awal, lalu dilepas selama jaringan berjalan.
+/// Tidak ada yang disimpan (plan.md → D15, tahap 2).
+#[tauri::command]
+pub async fn gramedia_preview(app: AppHandle) -> Result<Vec<crate::gramedia::SeriesPreview>, String> {
+    let inputs = with_db(app, |conn, _| crate::gramedia::inputs(conn)).await?;
+    tauri::async_runtime::spawn_blocking(move || crate::gramedia::preview_live(inputs))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Saklar "Pantau di Gramedia" per seri (hanya pengaturan, bukan data koleksi).
+#[tauri::command]
+pub async fn gramedia_set_monitor(app: AppHandle, series_id: i64, on: bool) -> Result<(), String> {
+    with_db(app, move |conn, _| crate::gramedia::set_monitored(conn, series_id, on)).await
+}
+
 // ---------------------------------------------------------------- Cloudflare R2
 
 #[tauri::command]

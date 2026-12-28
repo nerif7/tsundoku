@@ -210,3 +210,57 @@ export interface DeletedEntry {
 
 export const getDeletedBooks = () => invoke<DeletedEntry[]>("get_deleted_books");
 export const restoreDeletedBook = (index: number) => invoke<Book>("restore_deleted_book", { index });
+
+// ---------------------------------------------------------------- Pantau terbitan (Gramedia)
+
+export type GramediaLine = "light_novel" | "plain";
+export type GramediaReason = "other_line" | "not_this_series" | "sibling_series" | "no_volume" | "duplicate_sku";
+
+export interface GramediaItem {
+  title: string;
+  sku: string;
+  url: string;
+  in_stock: boolean;
+  /** Special Set / + Merchandise / bundel. */
+  variant: boolean;
+  /** SKU berpola komik padahal lolos aturan judul. */
+  sku_warning: boolean;
+}
+
+export interface GramediaVolume {
+  volume: number;
+  items: GramediaItem[];
+  /** Hanya ada sebagai Special Set / bundel. */
+  only_variant: boolean;
+  /** Judul = nama seri saja, dianggap Vol. 1. */
+  assumed: boolean;
+}
+
+export interface GramediaAnalysis {
+  keyword: string;
+  line: GramediaLine;
+  volumes: GramediaVolume[];
+  unnumbered: GramediaItem[];
+  rejected: { title: string; sku: string; reason: GramediaReason }[];
+}
+
+export interface GramediaSeriesPreview {
+  id: number;
+  name: string;
+  keyword: string;
+  skipped: string | null;
+  /** Saklar "Pantau di Gramedia". */
+  monitor: boolean;
+  owned: number[];
+  latest_volume: number | null;
+  analysis: GramediaAnalysis | null;
+  suggestion: { latest_volume: number; only_variant: boolean } | null;
+  error: string | null;
+}
+
+/** Pratinjau hanya-baca dari Gramedia (±1 detik per seri). Tidak mengubah data. */
+export const gramediaPreview = () => invoke<GramediaSeriesPreview[]>("gramedia_preview");
+
+/** Nyalakan / matikan pantau Gramedia untuk satu seri (pengaturan, bukan data koleksi). */
+export const gramediaSetMonitor = (seriesId: number, on: boolean) =>
+  invoke<void>("gramedia_set_monitor", { seriesId, on });

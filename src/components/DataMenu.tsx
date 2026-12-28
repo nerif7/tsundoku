@@ -9,6 +9,7 @@ import { CloudSettingsDialog } from "./CloudSettingsDialog";
 import { CloudRestoreDialog } from "./CloudRestoreDialog";
 import { GenreManagerDialog } from "./GenreManagerDialog";
 import { DeletedBooksDialog } from "./DeletedBooksDialog";
+import { GramediaPreviewDialog } from "./GramediaPreviewDialog";
 
 export type Notice = { kind: "success" | "error"; text: string };
 
@@ -54,7 +55,7 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<BackupStatus | null>(null);
-  const [dialog, setDialog] = useState<"cloud" | "cloudRestore" | "genres" | "deleted" | null>(null);
+  const [dialog, setDialog] = useState<"cloud" | "cloudRestore" | "genres" | "deleted" | "gramedia" | null>(null);
   const cloudOn = !!status?.cloud_configured;
   const reloadBooks = useBookStore((s) => s.reloadBooks);
 
@@ -192,6 +193,11 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
           label: "Kelola genre…",
           hint: "Ganti nama, gabungkan, atau hapus genre",
           action: async () => setDialog("genres"),
+        },
+        {
+          label: "Pantau terbitan (pratinjau)…",
+          hint: "Cek volume terbaru seri yang diikuti di Gramedia. Hanya melihat, tidak mengubah data",
+          action: async () => setDialog("gramedia"),
         },
         {
           label: "Unduh semua sampul",
@@ -332,6 +338,7 @@ export function DataMenu({ onNotice, onImportPreview, onRestorePick }: Props) {
       )}
       {dialog === "genres" && <GenreManagerDialog onClose={() => setDialog(null)} onNotice={onNotice} />}
       {dialog === "deleted" && <DeletedBooksDialog onClose={() => setDialog(null)} onNotice={onNotice} />}
+      {dialog === "gramedia" && <GramediaPreviewDialog onClose={() => setDialog(null)} />}
     </div>
   );
 }

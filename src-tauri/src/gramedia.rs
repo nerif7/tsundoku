@@ -12,18 +12,23 @@
 //! 3. Sisa judul harus diawali kata kunci seri (batas kata), lalu **langsung token volume**
 //!    (`001`, `01`, `vol. 1`, `vol 1`, `ep. 1`, `4.5`). Sisa yang diawali `-` = seri saudara
 //!    (`- 2nd year`), sisa berupa kata = spin-off atau judul tanpa nomor.
+//!    Pengecualian: judul yang diakhiri `(<kata kunci> N)` = volume N (pola Haru); judul =
+//!    nama seri saja = Vol. 1 (ditandai `assumed`), hanya kalau seri itu bernomor dan Vol. 1
+//!    belum ada.
 //! 4. Varian (`special set`, `+ merchandise…`) dan SKU dobel digabung per nomor volume.
 //!    Varian = bukti volume ada; kalau satu volume hanya punya varian, ditandai.
 //! 5. Judul **tidak pernah** dipakai untuk menyimpulkan seri tamat (`(Akhir)` = akhir arc).
 //! 6. Kode SKU hanya pemeriksa silang (pola tidak terdokumentasi), tidak pernah memutuskan.
 //! 7. Saran hanya **menaikkan**; tidak ada saran kalau Gramedia tidak lebih tinggi.
 
-// Belum dipanggil dari command (tahap 2 = pratinjau). Tes di bawah memakai semuanya.
+// Sebagian (mis. `Suggestion` untuk tahap 4) belum dipakai command; tes memakai semuanya.
 #![allow(dead_code)]
 
 use regex::Regex;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 // ------------------------------------------------------------------ data API
 
@@ -167,6 +172,21 @@ fn volume_re() -> &'static Regex {
     })
 }
 
+/// `… (<kata kunci> 5)` di akhir judul (pola Haru: "Approximating … (Hyouka 5)").
+fn paren_volume(norm: &str, key: &str) -> Option<f64> {
+    let inner = norm.trim_end().strip_suffix(')')?;
+    let open = inner.rfind('(')?;
+    let after = strip_keyword(inner[open + 1..].trim(), key)?;
+    let v: f64 = after.trim().replace(',', ".").parse().ok()?;
+    (after
+        .trim()
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        && v > 0.0
+        && v < 1000.0)
+        .then_some(v)
+}
+
 fn variant_re() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
@@ -204,7 +224,8 @@ pub enum Reason {
     NotThisSeries,
     /// Diawali kata kunci tapi lanjut ke seri saudara (`- 2nd year`).
     SiblingSeries,
-    /// Diawali kata kunci lalu kata, bukan nomor (spin-off, atau seri tanpa nomor).
+    /// Diawali kata kunci lalu tanda baca aneh, bukan nomor. (Sisa berupa kata masuk
+    /// `unnumbered`, bukan ke sini.)
     NoVolume,
     /// SKU sama sudah dihitung.
     DuplicateSku,
@@ -225,10 +246,12 @@ pub struct Item {
 #[derive(Debug, Clone, Serialize)]
 pub struct VolumeHit {
     pub volume: f64,
-    /// Versi biasa dulu, lalu varian.
+    /// Versi biasa yang ada stoknya dulu, lalu yang habis, lalu varian.
     pub items: Vec<Item>,
     /// Volume ini hanya ada sebagai varian (mis. SAO 10 hanya Special Set).
     pub only_variant: bool,
+    /// Tidak bernomor di Gramedia: judul = nama seri saja, dianggap Vol. 1 (lihat `analyze`).
+    pub assumed: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -274,6 +297,8 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
     let mut unnumbered: Vec<Item> = Vec::new();
     let mut rejected = Vec::new();
     let mut seen_sku: Vec<String> = Vec::new();
+    // Judul = nama seri saja (tanpa nomor/subjudul), mis. "Hyouka".
+    let mut bare: Vec<Item> = Vec::new();
 
     for p in products {
         let reject = |reason| Rejected {
@@ -291,7 +316,12 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
 
         let norm = normalize(&p.title);
         let (p_line, rest) = split_line(&norm);
-        let Some(after) = strip_keyword(rest, &key) else {
+        // Judul tidak diawali kata kunci, tapi diakhiri "(kata kunci N)": volume N.
+        let paren = strip_keyword(rest, &key)
+            .is_none()
+            .then(|| paren_volume(rest, &key))
+            .flatten();
+        let Some(after) = strip_keyword(rest, &key).or(paren.map(|_| "")) else {
             rejected.push(reject(Reason::NotThisSeries));
             continue;
         };
@@ -304,7 +334,7 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
             continue;
         }
 
-        let variant = variant_re().is_match(after);
+        let variant = variant_re().is_match(if paren.is_some() { rest } else { after });
         // Lolos aturan judul, tapi SKU-nya berpola komik → tampilkan sebagai peringatan.
         let sku_warning = sku_kind(&p.sku) == Some(SkuKind::Comic);
         let item = Item {
@@ -316,22 +346,23 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
             sku_warning,
         };
 
-        match parse_volume(after) {
+        match paren.or_else(|| parse_volume(after)) {
             Some(v) => match volumes.iter_mut().find(|h| h.volume == v) {
                 Some(h) => h.items.push(item),
                 None => volumes.push(VolumeHit {
                     volume: v,
                     items: vec![item],
                     only_variant: false,
+                    assumed: false,
                 }),
             },
             None if after.is_empty() || after.starts_with(|c: char| c.is_alphabetic()) => {
                 // Judul = nama seri saja, atau nama seri + kata (Rascal "of bunny girl senpai").
-                // Bisa spin-off (SAO "the movie"), jadi hanya dipakai di mode manual.
-                if after.is_empty() {
-                    unnumbered.push(item);
+                // Bisa juga spin-off (SAO "the movie"): untuk seri bernomor daftar ini dianggap
+                // dibuang, untuk seri tanpa nomor menjadi kandidat mode manual. Satu tempat saja.
+                if after.is_empty() && paren.is_none() {
+                    bare.push(item);
                 } else {
-                    rejected.push(reject(Reason::NoVolume));
                     unnumbered.push(item);
                 }
             }
@@ -339,8 +370,20 @@ pub fn analyze(products: &[Product], keyword: &str, line: Line) -> Analysis {
         }
     }
 
+    // Judul = nama seri saja dianggap Vol. 1, tapi hanya kalau seri ini memang bernomor
+    // (ada volume lain) dan belum ada Vol. 1. Kalau tidak, tetap kandidat tanpa nomor.
+    if !bare.is_empty() && !volumes.is_empty() && !volumes.iter().any(|h| h.volume == 1.0) {
+        volumes.push(VolumeHit {
+            volume: 1.0,
+            items: std::mem::take(&mut bare),
+            only_variant: false,
+            assumed: true,
+        });
+    }
+    unnumbered.extend(bare);
+
     for h in &mut volumes {
-        h.items.sort_by_key(|i| i.variant); // biasa dulu
+        h.items.sort_by_key(|i| (i.variant, !i.in_stock)); // biasa & ada stok dulu
         h.only_variant = h.items.iter().all(|i| i.variant);
     }
     volumes.sort_by(|a, b| a.volume.total_cmp(&b.volume));
@@ -377,6 +420,240 @@ pub fn suggest(
         latest_volume: top.volume,
         only_variant: top.only_variant,
     })
+}
+
+// ------------------------------------------------------------------ pratinjau (tahap 2)
+
+/// Alamat API pencarian Gramedia (resmi untuk agen, ditunjuk dari robots.txt → llms.txt).
+pub const SEARCH_URL: &str = "https://www.gramedia.com/ai/search";
+const PAGE_SIZE: u32 = 50;
+/// Batas halaman per seri: 5 × 50 produk sudah jauh di atas seri mana pun di koleksi.
+const MAX_PAGES: u32 = 5;
+const USER_AGENT: &str = concat!(
+    "tsundoku-personal/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/nerif7/tsundoku)"
+);
+
+/// Data satu seri dari database yang dibutuhkan pratinjau.
+#[derive(Debug, Clone)]
+pub struct SeriesInput {
+    pub id: i64,
+    pub name: String,
+    pub kind: Option<String>,
+    pub status: Option<String>,
+    pub latest_volume: Option<f64>,
+    pub follow: bool,
+    /// Saklar "Pantau di Gramedia" (bawaan menyala). Terpisah dari `follow`.
+    pub monitor: bool,
+    /// Volume yang ada di rak (dimiliki + dipinjamkan), urut naik.
+    pub owned: Vec<f64>,
+}
+
+/// Hasil pratinjau satu seri. Hanya dibaca; tidak ada yang disimpan.
+#[derive(Debug, Clone, Serialize)]
+pub struct SeriesPreview {
+    pub id: i64,
+    pub name: String,
+    pub keyword: String,
+    /// Kenapa seri tidak dicek (tidak diikuti / tamat / pantau dimatikan); `None` = dicek.
+    pub skipped: Option<String>,
+    /// Saklar "Pantau di Gramedia" untuk seri ini.
+    pub monitor: bool,
+    pub owned: Vec<f64>,
+    pub latest_volume: Option<f64>,
+    pub analysis: Option<Analysis>,
+    pub suggestion: Option<Suggestion>,
+    /// Gagal mengambil/membaca jawaban untuk seri ini (seri lain tetap jalan).
+    pub error: Option<String>,
+}
+
+/// Kunci pengaturan saklar pantau per seri (tabel `settings`, ikut backup; tanpa migrasi).
+/// Hanya disimpan kalau dimatikan; menyala = kunci tidak ada.
+fn monitor_key(series_id: i64) -> String {
+    format!("gramedia.off.{series_id}")
+}
+
+pub fn is_monitored(conn: &Connection, series_id: i64) -> Result<bool, String> {
+    Ok(crate::db::get_setting(conn, &monitor_key(series_id))?.is_none())
+}
+
+/// Nyalakan / matikan pantau untuk satu seri. Hanya mengubah pengaturan, bukan data koleksi.
+pub fn set_monitored(conn: &Connection, series_id: i64, on: bool) -> Result<(), String> {
+    let exists: bool = conn
+        .query_row(
+            "SELECT 1 FROM series WHERE id = ?1",
+            [series_id],
+            |_| Ok(()),
+        )
+        .map(|_| true)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(false),
+            e => Err(e.to_string()),
+        })?;
+    if !exists {
+        return Err("Seri tidak ditemukan.".into());
+    }
+    if on {
+        crate::db::delete_setting(conn, &monitor_key(series_id))
+    } else {
+        crate::db::set_setting(conn, &monitor_key(series_id), "1")
+    }
+}
+
+/// Seri + volume di rak, dibaca sekali dari database (lalu koneksi dilepas sebelum jaringan).
+pub fn inputs(conn: &Connection) -> Result<Vec<SeriesInput>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
+    let mut out: Vec<SeriesInput> = crate::data::all_series(conn)?
+        .into_iter()
+        .filter_map(|s| {
+            Some(SeriesInput {
+                id: s.id?,
+                name: s.name,
+                kind: s.kind,
+                status: s.status,
+                latest_volume: s.latest_volume,
+                follow: s.follow.unwrap_or(true),
+                monitor: true,
+                owned: vec![],
+            })
+        })
+        .collect();
+    for s in &mut out {
+        s.monitor = is_monitored(conn, s.id)?;
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT series_id, volume FROM books
+             WHERE series_id IS NOT NULL AND volume IS NOT NULL
+               AND ownership IN ('owned', 'loaned')
+             ORDER BY volume",
+        )
+        .map_err(e)?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, f64>(1)?)))
+        .map_err(e)?;
+    for row in rows {
+        let (sid, vol) = row.map_err(e)?;
+        if let Some(s) = out.iter_mut().find(|s| s.id == sid) {
+            s.owned.push(vol);
+        }
+    }
+    Ok(out)
+}
+
+/// Kenapa seri tidak perlu dicek.
+fn skip_reason(s: &SeriesInput) -> Option<&'static str> {
+    if !s.monitor {
+        Some("Pantau dimatikan")
+    } else if !s.follow {
+        Some("Tidak diikuti")
+    } else if s.status.as_deref() == Some("tamat") {
+        Some("Tamat")
+    } else {
+        None
+    }
+}
+
+/// Semua produk untuk satu kata kunci (mengikuti `has_next`, paling banyak `MAX_PAGES`).
+/// `fetch(kata_kunci, halaman)` mengembalikan isi jawaban mentah.
+fn fetch_all(
+    keyword: &str,
+    fetch: &mut dyn FnMut(&str, u32) -> Result<String, String>,
+    pause: &mut dyn FnMut(),
+) -> Result<Vec<Product>, String> {
+    let mut all = Vec::new();
+    for page in 1..=MAX_PAGES {
+        if page > 1 {
+            pause();
+        }
+        let body = fetch(keyword, page)?;
+        let (items, pg) = parse_response(&body)?;
+        let more = pg.map(|p| p.has_next).unwrap_or(false);
+        all.extend(items);
+        if !more {
+            break;
+        }
+    }
+    Ok(all)
+}
+
+/// Inti pratinjau, tanpa jaringan sungguhan (dipakai tes dengan fixture).
+pub fn preview_with(
+    inputs: Vec<SeriesInput>,
+    fetch: &mut dyn FnMut(&str, u32) -> Result<String, String>,
+    pause: &mut dyn FnMut(),
+) -> Vec<SeriesPreview> {
+    let mut out = Vec::with_capacity(inputs.len());
+    let mut first = true;
+    for s in inputs {
+        let keyword = s.name.clone();
+        let owned_max = s.owned.last().copied();
+        let mut p = SeriesPreview {
+            id: s.id,
+            name: s.name.clone(),
+            keyword: keyword.clone(),
+            skipped: skip_reason(&s).map(str::to_string),
+            monitor: s.monitor,
+            owned: s.owned.clone(),
+            latest_volume: s.latest_volume,
+            analysis: None,
+            suggestion: None,
+            error: None,
+        };
+        if p.skipped.is_none() {
+            if !first {
+                pause();
+            }
+            first = false;
+            match fetch_all(&keyword, fetch, pause) {
+                Ok(products) => {
+                    let line = guess_line(&products, &keyword);
+                    let a = analyze(&products, &keyword, line);
+                    p.suggestion = suggest(&a, s.latest_volume, owned_max);
+                    p.analysis = Some(a);
+                }
+                Err(err) => p.error = Some(err),
+            }
+        }
+        out.push(p);
+    }
+    out
+}
+
+/// Pratinjau sungguhan: satu permintaan per seri yang dicek, jeda 1 detik, batas waktu 10 detik.
+/// Gagal di satu seri tidak menghentikan seri lain. Tidak menulis apa pun.
+pub fn preview_live(inputs: Vec<SeriesInput>) -> Vec<SeriesPreview> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(10))
+        .timeout(Duration::from_secs(10))
+        .user_agent(USER_AGENT)
+        .build();
+    let mut fetch = |q: &str, page: u32| http_get(&agent, q, page);
+    let mut pause = || std::thread::sleep(Duration::from_secs(1));
+    preview_with(inputs, &mut fetch, &mut pause)
+}
+
+fn http_get(agent: &ureq::Agent, q: &str, page: u32) -> Result<String, String> {
+    let res = agent
+        .get(SEARCH_URL)
+        .query("q", q)
+        .query("size", &PAGE_SIZE.to_string())
+        .query("page", &page.to_string())
+        .set("Accept", "application/json")
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("Gramedia menjawab HTTP {code}"),
+            ureq::Error::Transport(t) => format!("Tidak bisa terhubung ke Gramedia ({})", t.kind()),
+        })?;
+    if !res.content_type().contains("json") {
+        return Err(format!(
+            "Gramedia tidak menjawab JSON ({})",
+            res.content_type()
+        ));
+    }
+    res.into_string()
+        .map_err(|e| format!("Gagal membaca jawaban Gramedia: {e}"))
 }
 
 // ------------------------------------------------------------------ tes
@@ -535,8 +812,9 @@ mod tests {
         // komik Vol 1–12 + komik 2nd Year Vol 1–4 = 16 lini lain; LN 2nd Year 01–04 = seri saudara.
         assert_eq!(count(&a, Reason::OtherLine), 16);
         assert_eq!(count(&a, Reason::SiblingSeries), 4);
-        // Vol 1 punya dua SKU LN ("1" lama dan "01"), Vol 3 punya Special Set.
+        // Vol 1 punya dua SKU LN ("1" lama stok habis, dan "01"): yang ada stok di depan.
         assert_eq!(a.volumes[0].items.len(), 2);
+        assert!(a.volumes[0].items[0].in_stock && !a.volumes[0].items[1].in_stock);
         assert_eq!(a.volumes[2].items.len(), 2);
         assert!(a.sku_warnings().is_empty());
     }
@@ -576,12 +854,74 @@ mod tests {
     }
 
     #[test]
-    fn hyouka_tanpa_nomor() {
+    fn hyouka_nomor_dalam_kurung() {
         let a = run("hyouka", "Hyouka");
         assert_eq!(a.line, Line::Plain);
-        assert!(a.volumes.is_empty(), "nomor tidak boleh ditebak");
-        assert_eq!(a.unnumbered.len(), 1); // "Hyouka"
-        assert_eq!(count(&a, Reason::NotThisSeries), 2); // "(Hyouka 5)", "(Hyouka 6)"
+        // "Hyouka" (dianggap Vol. 1), "Approximating … (Hyouka 5)", "Even Though … (Hyouka 6)"
+        assert_eq!(a.volume_numbers(), ints(&[1.0, 5.0, 6.0]));
+        assert!(a.volumes[0].assumed && !a.volumes[1].assumed && !a.volumes[2].assumed);
+        assert!(a.unnumbered.is_empty());
+        assert!(a.rejected.is_empty());
+        // Punya 1–6 → tidak ada saran.
+        assert_eq!(suggest(&a, None, Some(6.0)), None);
+    }
+
+    #[test]
+    fn hyouka_lewat_nama_penulis_buku_lain_tetap_dibuang() {
+        let a = run("yonezawa-honobu", "Hyouka");
+        assert_eq!(a.volume_numbers(), ints(&[1.0, 5.0, 6.0]));
+        // Credit Roll, Silent Separation, Kudryavka, Goodbye Fairy: tidak memuat "Hyouka".
+        assert_eq!(count(&a, Reason::NotThisSeries), 4);
+    }
+
+    #[test]
+    fn judul_nama_seri_saja_hanya_dianggap_vol1_kalau_seri_bernomor() {
+        let p = |t: &str, sku: &str| Product {
+            title: t.into(),
+            sku: sku.into(),
+            url: String::new(),
+            author: String::new(),
+            in_stock: true,
+        };
+        // Hanya judul tanpa nomor: tetap kandidat, tidak ditebak.
+        let a = analyze(&[p("Hyouka", "1")], "Hyouka", Line::Plain);
+        assert!(a.volumes.is_empty());
+        assert_eq!(a.unnumbered.len(), 1);
+        // Sudah ada Vol. 1 bernomor: judul polos tidak menggantikan, tetap di luar.
+        let a = analyze(
+            &[p("Contoh 1", "1"), p("Contoh 2", "2"), p("Contoh", "3")],
+            "Contoh",
+            Line::Plain,
+        );
+        assert_eq!(a.volume_numbers(), ints(&[1.0, 2.0]));
+        assert!(!a.volumes[0].assumed);
+        assert_eq!(a.unnumbered.len(), 1);
+        // Rascal: judul + subjudul bukan "nama seri saja".
+        let r = run("rascal-does-not-dream", "Rascal Does Not Dream");
+        assert!(r.volumes.is_empty());
+        assert_eq!(r.unnumbered.len(), 2);
+    }
+
+    #[test]
+    fn nomor_dalam_kurung_ketat() {
+        assert_eq!(
+            paren_volume("approximating the distance (hyouka 5)", "hyouka"),
+            Some(5.0)
+        );
+        assert_eq!(paren_volume("judul (hyouka 4.5)", "hyouka"), Some(4.5));
+        assert_eq!(
+            paren_volume("judul (hyouka 5) bonus", "hyouka"),
+            None,
+            "harus di akhir"
+        );
+        assert_eq!(paren_volume("judul (hyouka special)", "hyouka"), None);
+        assert_eq!(
+            paren_volume("judul (hyoukaa 5)", "hyouka"),
+            None,
+            "batas kata"
+        );
+        assert_eq!(paren_volume("judul (5)", "hyouka"), None);
+        assert_eq!(paren_volume("judul (hyouka 5 6)", "hyouka"), None);
     }
 
     #[test]
@@ -592,6 +932,11 @@ mod tests {
         // LN "of Bunny Girl Senpai" + Special Set-nya = kandidat mode manual.
         assert_eq!(a.unnumbered.len(), 2);
         assert_eq!(count(&a, Reason::OtherLine), 2); // komik 1 dan 2 (END)
+        assert_eq!(
+            a.rejected.len(),
+            2,
+            "kandidat tanpa nomor tidak ikut dihitung dibuang"
+        );
     }
 
     #[test]
@@ -620,8 +965,8 @@ mod tests {
             v10.only_variant,
             "vol 10 hanya Special Set, tapi tetap terhitung"
         );
-        // 5 komik "the Movie - Ordinal Scale" bukan volume.
-        assert_eq!(count(&a, Reason::NoVolume), 5);
+        // 5 komik "the Movie - Ordinal Scale" bukan volume: tidak terhitung, hanya di `unnumbered`.
+        assert_eq!(count(&a, Reason::NoVolume), 0);
         // Volume yang dihitung bersih dari peringatan SKU...
         assert!(a
             .volumes
@@ -725,5 +1070,344 @@ mod tests {
             "Classroom of the Elite - 2nd Year",
         );
         assert_eq!(a.volume_numbers(), ints(&[1.0, 2.0, 3.0, 4.0]));
+    }
+    // ---- pratinjau (tahap 2): alur lengkap dengan fixture, tanpa jaringan ----
+
+    fn fixture_name(keyword: &str) -> String {
+        normalize(keyword)
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .split('-')
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+
+    /// `fetch` palsu: membaca halaman dari fixture sesuai kata kunci.
+    fn fixture_fetch(q: &str, page: u32) -> Result<String, String> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/gramedia")
+            .join(format!("{}.json", fixture_name(q)));
+        let raw = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        let pg = v["pages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["page"] == page)
+            .ok_or("halaman tidak ada")?;
+        Ok(serde_json::to_string(&pg["response"]).unwrap())
+    }
+
+    fn input(id: i64, name: &str, owned: &[f64], latest: Option<f64>) -> SeriesInput {
+        SeriesInput {
+            id,
+            name: name.into(),
+            kind: Some("light_novel".into()),
+            status: None,
+            latest_volume: latest,
+            follow: true,
+            monitor: true,
+            owned: owned.to_vec(),
+        }
+    }
+
+    #[test]
+    fn pratinjau_koleksi_user_tanpa_saran_kecuali_silent_witch() {
+        // Volume yang dimiliki = koleksi user (2026-12-28).
+        let r = |a: u32, b: u32| (a..=b).map(f64::from).collect::<Vec<_>>();
+        let inputs = vec![
+            input(
+                1,
+                "Aku Berteman dengan Gadis Tercantik Ke-2 di Kelas",
+                &r(1, 2),
+                None,
+            ),
+            input(
+                2,
+                "Aku Dimanjakan Tetanggaku yang Seperti Malaikat",
+                &r(1, 4),
+                None,
+            ),
+            input(3, "Chitose is in the Ramune Bottle", &r(1, 1), None),
+            input(
+                4,
+                "Classroom of the Elite",
+                &[1.0, 2.0, 3.0, 4.0, 4.5, 5.0],
+                None,
+            ),
+            input(5, "Classroom of the Elite - 2nd Year", &r(1, 4), None),
+            input(6, "Eighty Six", &r(1, 6), None),
+            input(7, "Gimai Seikatsu", &r(1, 4), None),
+            input(8, "Hyouka", &r(1, 6), None),
+            input(9, "Rascal Does Not Dream", &r(1, 1), None),
+            input(10, "Secrets of The Silent Witch", &r(1, 1), None),
+            input(11, "Sword Art Online", &r(1, 11), None),
+            input(12, "The Eminence in Shadow", &r(1, 6), None),
+        ];
+        let mut pauses = 0;
+        let out = preview_with(inputs, &mut fixture_fetch, &mut || pauses += 1);
+        assert_eq!(out.len(), 12);
+        assert!(
+            out.iter().all(|p| p.error.is_none()),
+            "{:?}",
+            out.iter().map(|p| &p.error).collect::<Vec<_>>()
+        );
+        let with_suggestion: Vec<_> = out
+            .iter()
+            .filter(|p| p.suggestion.is_some())
+            .map(|p| p.name.as_str())
+            .collect();
+        assert_eq!(with_suggestion, vec!["Secrets of The Silent Witch"]);
+        assert_eq!(
+            pauses, 11,
+            "jeda di antara 12 seri, bukan sebelum yang pertama"
+        );
+    }
+
+    #[test]
+    fn pratinjau_lewati_tidak_diikuti_dan_tamat_tanpa_permintaan() {
+        let mut a = input(1, "Eighty Six", &[1.0], None);
+        a.follow = false;
+        let mut b = input(2, "Hyouka", &[1.0], None);
+        b.status = Some("tamat".into());
+        let mut calls = 0;
+        let mut fetch = |_: &str, _: u32| -> Result<String, String> {
+            calls += 1;
+            Err("tidak boleh dipanggil".into())
+        };
+        let out = preview_with(vec![a, b], &mut fetch, &mut || {});
+        assert_eq!(calls, 0);
+        assert_eq!(out[0].skipped.as_deref(), Some("Tidak diikuti"));
+        assert_eq!(out[1].skipped.as_deref(), Some("Tamat"));
+        assert!(out
+            .iter()
+            .all(|p| p.analysis.is_none() && p.suggestion.is_none()));
+    }
+
+    #[test]
+    fn pratinjau_gagal_di_satu_seri_tidak_menghentikan_lainnya() {
+        let inputs = vec![
+            input(1, "Eighty Six", &[1.0], None),
+            input(2, "Seri Rusak", &[1.0], None),
+            input(3, "Seri HTML", &[1.0], None),
+            input(4, "Gimai Seikatsu", &[1.0], None),
+        ];
+        let mut fetch = |q: &str, page: u32| -> Result<String, String> {
+            match q {
+                "Seri Rusak" => Err("Tidak bisa terhubung ke Gramedia (Dns)".into()),
+                "Seri HTML" => Ok("<html>sedang perbaikan</html>".into()),
+                _ => fixture_fetch(q, page),
+            }
+        };
+        let out = preview_with(inputs, &mut fetch, &mut || {});
+        assert!(out[0].error.is_none() && out[0].suggestion.is_some());
+        assert!(out[1].error.as_deref().unwrap().contains("terhubung"));
+        assert!(out[2].error.as_deref().unwrap().contains("tidak dikenali"));
+        assert!(out[1].suggestion.is_none() && out[2].suggestion.is_none());
+        assert!(out[3].error.is_none());
+    }
+
+    #[test]
+    fn pratinjau_mengikuti_halaman_berikut() {
+        let page = |titles: &[&str], has_next: bool, n: u32| {
+            let results: Vec<_> = titles
+                .iter()
+                .enumerate()
+                .map(|(i, t)| serde_json::json!({"title": t, "sku": format!("5124020{n}{i}"), "in_stock": true}))
+                .collect();
+            serde_json::json!({"results": results, "pagination": {"page": n, "total_data": 3, "total_page": 2, "has_next": has_next}})
+                .to_string()
+        };
+        let mut seen = vec![];
+        let mut fetch = |_: &str, p: u32| -> Result<String, String> {
+            seen.push(p);
+            Ok(match p {
+                1 => page(&["Light Novel: Contoh 1", "Light Novel: Contoh 2"], true, 1),
+                2 => page(&["Light Novel: Contoh 3"], false, 2),
+                _ => panic!("halaman {p} tidak boleh diminta"),
+            })
+        };
+        let mut pauses = 0;
+        let out = preview_with(
+            vec![input(1, "Contoh", &[1.0], None)],
+            &mut fetch,
+            &mut || pauses += 1,
+        );
+        assert_eq!(seen, vec![1, 2]);
+        assert_eq!(pauses, 1, "jeda sebelum halaman 2");
+        assert_eq!(
+            out[0].analysis.as_ref().unwrap().volume_numbers(),
+            vec![1.0, 2.0, 3.0]
+        );
+        assert_eq!(out[0].suggestion.as_ref().unwrap().latest_volume, 3.0);
+    }
+
+    #[test]
+    fn pratinjau_pantau_dimatikan_tidak_meminta() {
+        let mut a = input(1, "Eighty Six", &[1.0], None);
+        a.monitor = false;
+        let mut calls = 0;
+        let mut fetch = |_: &str, _: u32| -> Result<String, String> {
+            calls += 1;
+            Err("tidak boleh dipanggil".into())
+        };
+        let out = preview_with(vec![a], &mut fetch, &mut || {});
+        assert_eq!(calls, 0);
+        assert_eq!(out[0].skipped.as_deref(), Some("Pantau dimatikan"));
+        assert!(!out[0].monitor);
+    }
+
+    #[test]
+    fn saklar_pantau_tersimpan_per_seri() {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        let dir =
+            std::env::temp_dir().join(format!("tsundoku_gramedia_saklar_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init_db(&dir.join("books.db")).unwrap();
+        save_book(
+            &conn,
+            &test_book("Hyouka 1", None, "finished", Some("Hyouka"), Some(1.0)),
+            None,
+        )
+        .unwrap();
+        save_book(
+            &conn,
+            &test_book(
+                "Eighty Six 1",
+                None,
+                "unread",
+                Some("Eighty Six"),
+                Some(1.0),
+            ),
+            None,
+        )
+        .unwrap();
+        let id = |n: &str| {
+            inputs(&conn)
+                .unwrap()
+                .into_iter()
+                .find(|s| s.name == n)
+                .unwrap()
+                .id
+        };
+        let hy = id("Hyouka");
+
+        assert!(is_monitored(&conn, hy).unwrap(), "bawaan menyala");
+        set_monitored(&conn, hy, false).unwrap();
+        let got = inputs(&conn).unwrap();
+        assert!(!got.iter().find(|s| s.name == "Hyouka").unwrap().monitor);
+        assert!(
+            got.iter().find(|s| s.name == "Eighty Six").unwrap().monitor,
+            "seri lain tidak ikut"
+        );
+        set_monitored(&conn, hy, true).unwrap();
+        assert!(is_monitored(&conn, hy).unwrap());
+        assert!(
+            crate::db::get_setting(&conn, "gramedia.off.1")
+                .unwrap()
+                .is_none(),
+            "menyala = kunci dihapus"
+        );
+        assert!(
+            set_monitored(&conn, 9999, false).is_err(),
+            "seri tak dikenal ditolak"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn input_dari_database_hanya_volume_di_rak() {
+        use crate::commands::save_book;
+        use crate::data::tests::test_book;
+        let dir = std::env::temp_dir().join(format!("tsundoku_gramedia_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = crate::db::init_db(&dir.join("books.db")).unwrap();
+        for (v, own) in [
+            (1.0, "owned"),
+            (2.0, "loaned"),
+            (3.0, "wishlist"),
+            (4.0, "sold"),
+        ] {
+            let mut b = test_book(
+                &format!("Eighty Six {v}"),
+                None,
+                "unread",
+                Some("Eighty Six"),
+                Some(v),
+            );
+            b.ownership = Some(own.into());
+            save_book(&conn, &b, None).unwrap();
+        }
+        let got = inputs(&conn).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].name, "Eighty Six");
+        assert_eq!(
+            got[0].owned,
+            vec![1.0, 2.0],
+            "wishlist & dilepas tidak dihitung"
+        );
+        assert!(got[0].follow);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Uji ke Gramedia sungguhan (jaringan). Diabaikan bawaan; jalankan di laptop:
+/// `cargo test gramedia_asli -- --ignored --nocapture`
+#[cfg(test)]
+mod gramedia_asli {
+    use super::*;
+
+    #[test]
+    #[ignore]
+    fn gramedia_asli_eighty_six_dan_cote() {
+        let mk = |id, name: &str, owned: Vec<f64>| SeriesInput {
+            id,
+            name: name.into(),
+            kind: Some("light_novel".into()),
+            status: None,
+            latest_volume: None,
+            follow: true,
+            monitor: true,
+            owned,
+        };
+        let out = preview_live(vec![
+            mk(1, "Eighty Six", (1..=6).map(f64::from).collect()),
+            mk(
+                2,
+                "Classroom of the Elite",
+                vec![1.0, 2.0, 3.0, 4.0, 4.5, 5.0],
+            ),
+        ]);
+        for p in &out {
+            let a = p
+                .analysis
+                .as_ref()
+                .unwrap_or_else(|| panic!("{}: {:?}", p.name, p.error));
+            println!(
+                "{}: lini {:?}, volume {:?}, saran {:?}",
+                p.name,
+                a.line,
+                a.volume_numbers(),
+                p.suggestion
+            );
+            for r in &a.rejected {
+                println!("   dibuang ({:?}): {}", r.reason, r.title);
+            }
+            assert!(
+                a.volume_numbers().len() >= 6,
+                "{}: terlalu sedikit volume",
+                p.name
+            );
+            assert!(
+                a.latest().unwrap() < 30.0,
+                "{}: angka tidak masuk akal (komik lolos?)",
+                p.name
+            );
+        }
     }
 }

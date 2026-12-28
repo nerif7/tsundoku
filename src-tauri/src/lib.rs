@@ -57,6 +57,8 @@ pub fn run() {
             commands::update_book,
             commands::delete_book,
             commands::get_series,
+            commands::gramedia_preview,
+            commands::gramedia_set_monitor,
             commands::get_tags,
             commands::get_tag_stats,
             commands::rename_tag,
