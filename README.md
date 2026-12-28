@@ -30,7 +30,16 @@ Get `tsundoku.exe` from [Releases](https://github.com/nerif7/tsundoku/releases) 
 - **Series and volume are detected from the title.** Typing `Sword Art Online 012 Alicization Uniting` fills in series *Sword Art Online*, volume *12*. Decimal volumes such as `4.5` work.
 - **Shelf view**: one shelf per series with reading progress, plus a shelf for standalone books. Click a series to open all its volumes in a grid.
 - **Series data** (*Edit series*): original title, kind, publication status, latest volume published, whether you still follow it, genres, synopsis and notes.
-- **Missing volumes**: "Not owned yet: Vol. x–N" when a followed series has newer volumes than you own. "+ Vol. N" adds the next volume with series, author, publisher and genres copied over.
+- **Missing volumes**: "Not owned yet: Vol. 1, 2, 4, 5" for every published volume of a followed series that you don't own, including gaps at the start or in the middle (owning only Vol. 3 of five lists 1, 2, 4 and 5). Wishlist and sold books don't count as owned. "+ Vol. N" adds the next volume with series, author, publisher and genres copied over.
+- **"N series incomplete"** in the header: a small notice that lists those series, worked out from the collection without going online. Per series: *View*, *Dismiss* (hidden until a newer volume is published) or *Stop following*.
+
+**New volume monitor (Gramedia)** (*Data* → *Collection & files* → *Pantau terbitan*)
+- Checks the latest volume of each followed series in the Gramedia online store (Indonesia), using the JSON search endpoint Gramedia publishes for agents (`/ai/search`). Only when you click *Start check*; there is no background or scheduled check.
+- **Nothing changes until you click Save** on a series. Saving only raises "latest volume published", never lowers it, and is refused if the series changed since the check. The missing released volumes can go straight to the wishlist (ticked by default), with the store's cover, in the same transaction.
+- **Light novels only**: titles must start with the series name (or a custom keyword) followed directly by a volume number (`001`, `Vol. 1`, `Ep. 1`, `4.5`, `(Hyouka 5)`), in the series' title line ("Light Novel …" or plain). Comics, spin-offs and sibling series are dropped, with the reason shown under *Details*. Special Sets and merchandise bundles count as proof that a volume exists and are merged per volume.
+- *Dismiss* hides a suggestion until a newer volume appears. Series without volume numbers get a "new title" notice instead, and you type the volume number yourself.
+- Per series: a *Monitor* switch (separate from *Following*), and *Search settings* (keyword, title line) with a *Try* button that doesn't save.
+- Series whose titles carry neither the series name nor a number can't be monitored; switch *Monitor* off and fill in "latest volume published" by hand.
 
 **Finding & sorting**
 - **Search** by title, series, author or genre.
@@ -78,7 +87,7 @@ See [`viewer/README.md`](./viewer/README.md) for development and deployment.
 | Part | Technology |
 |---|---|
 | Desktop shell | [Tauri 2](https://tauri.app/) |
-| Backend | Rust: [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite), regex, sha2/hmac (signing & fingerprints), ureq (HTTP), keyring (Credential Manager), tauri-plugin-dialog |
+| Backend | Rust: [rusqlite](https://github.com/rusqlite/rusqlite) (bundled SQLite), regex, sha2/hmac (signing & fingerprints), ureq (HTTP: R2, covers, Gramedia search), keyring (Credential Manager), tauri-plugin-dialog |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS v4, Zustand |
 | Phone viewer | Cloudflare Workers + static assets + R2 and Images bindings, React, Tailwind, service worker |
 
@@ -106,13 +115,16 @@ cd src-tauri && cargo test
 cd viewer && npm ci && npm run build   # phone viewer
 ```
 
-Tests against a copy of a real database, and end-to-end tests against a fake S3 server or HTTP server, are marked `#[ignore]`. Run them on request:
+The Gramedia filter is tested against raw search responses saved in `src-tauri/tests/fixtures/gramedia/` (refresh them with `node scripts/gramedia-fixtures.mjs`).
+
+Tests against a copy of a real database, end-to-end tests against a fake S3 server or HTTP server, and a live Gramedia check are marked `#[ignore]`. Run them on request:
 
 ```bash
 cd src-tauri
 BOOK_MANAGER_TEST_DB=/path/to/books.db cargo test -- --ignored --nocapture
 TSUNDOKU_S3_TEST_URL=http://localhost:5055 cargo test s3_tiruan -- --ignored      # needs `moto_server -p 5055`
 TSUNDOKU_HTTP_TEST_URL=http://127.0.0.1:5066 cargo test http_tiruan -- --ignored
+cargo test gramedia_asli -- --ignored --nocapture                                 # real Gramedia requests
 ```
 
 ## Building
@@ -178,10 +190,13 @@ tsundoku/
 │   ├── backup.rs                 # Verified backups, manifest, retention, close check
 │   ├── cloud.rs                  # Cloudflare R2: SigV4, upload queue, retention, restore
 │   ├── covers.rs                 # Local covers: download, type check, cleanup
+│   ├── gramedia.rs               # New volume monitor: Gramedia search, title filter, save/dismiss, wishlist
 │   ├── data.rs                   # Export/import, restore
 │   └── series.rs, isbn.rs, models.rs, lib.rs
+├── src-tauri/tests/fixtures/     # Raw Gramedia search responses used by the tests
 ├── viewer/                       # Phone viewer (separate npm package, Cloudflare Worker)
 ├── scripts/check-version.mjs     # Checks the version is the same everywhere
+├── scripts/gramedia-fixtures.mjs # Refreshes the Gramedia test fixtures
 └── .github/workflows/            # ci.yml (every push), release.yml (tags)
 ```
 
@@ -192,7 +207,8 @@ The full plan, decisions and development log are in [`CLAUDE.md`](./CLAUDE.md) a
 - Scanning an ISBN barcode with the phone camera to check "do I own this?"
 - A dated backup list in the local restore dialog, and an optional second local backup folder
 - "Add to wishlist" straight from the "+ Vol. N" slot on a shelf
-- Keyboard shortcuts (`Ctrl+N`, `/`, `Esc`)
+- The "N series incomplete" list on the phone viewer
+- Keyboard shortcuts (`Ctrl+N`, `/`)
 
 ## Recommended IDE
 

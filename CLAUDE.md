@@ -59,7 +59,7 @@ Aplikasi dianggap cukup lengkap untuk dipakai sehari-hari. Rencana berikutnya **
    - Ide nanti (tetap hanya melihat): pindai barcode ISBN dengan kamera untuk cek "sudah punya?".
    - **Keputusan (2026-12-24, rincian di `plan.md` → "Keputusan tampilan Android")**: hosting **Cloudflare Worker** (static assets + binding R2, bukan Pages), login **kode email** (Access One-time PIN, hanya email user), tampilan **Washi versi HP**, pindai barcode **nanti**.
    - Kode di folder `viewer/` (React + Tailwind + `wrangler.jsonc`); Worker hanya membaca `snapshot/tsundoku-terbaru.json` dan `covers/<hash>` dari R2; deploy `npx wrangler deploy` dari laptop, tanpa token di repo.
-4. ⭐ **Pantau terbitan lewat Gramedia** — **sedang dikerjakan** di branch `feat/pantau-terbitan` (keputusan user 2026-12-28; rincian, hasil uji 12 seri, aturan penyaring, dan tahap di `plan.md` → "D15").
+4. ✅ ~~**Pantau terbitan lewat Gramedia**~~ — **selesai 2026-12-28, rilis `v0.5.0`** (merge `feat/pantau-terbitan` → `main` sebagai `2a86930`, branch dihapus, tag `v0.5.0`, Release dipublish; keputusan user 2026-12-28; rincian, hasil uji 12 seri, aturan penyaring, dan tahap di `plan.md` → "D15").
    - Sumber: API JSON resmi Gramedia untuk agen (`/ai/search`). Hanya **menyarankan** kenaikan "terbit s/d volume"; tidak pernah menyimpan tanpa klik user, tidak pernah menurunkan.
    - Komik & spin-off dibuang lewat lini judul + aturan "sisa judul harus diawali nomor volume"; Special Set = bukti volume ada (digabung per nomor); seri tanpa nomor = pemberitahuan "judul baru" yang nomornya diisi user.
    - Branch harus matang: fixture data asli → penyaring + tes → pratinjau hanya-baca → pengaturan per seri → saran → uji akhir → rilis v0.5.0. Fitur mati secara bawaan.
@@ -82,7 +82,7 @@ Cepat & langsung terasa:
 
 Fitur untuk koleksi LN:
 3. ~~**Wishlist / status kepemilikan**~~ — dipindah ke "Ditunda" (2026-12-15).
-4. **Deteksi volume yang terlewat** — mis. punya Vol. 1–3 & 5 → tandai Vol. 4.
+4. ~~**Deteksi volume yang terlewat**~~ — selesai 2026-12-28 (v0.5.0): "Belum punya" dan notifikasi "N seri belum lengkap" menghitung setiap nomor 1 s/d "terbit s/d volume" yang tidak dimiliki (butuh "terbit s/d" terisi).
 
 Teknis:
 7. ~~**GitHub Actions**~~ — dipindah ke "Prioritas berikutnya" no. 1 (2026-12-16).
@@ -454,7 +454,9 @@ Repo lokal Windows diperbarui ke `v0.2.0`, remote diganti ke `tsundoku`, folder 
   - Tes +3 (transaksi gagal = buku & nilai tidak berubah; wishlist melewati volume yang sudah ada & menolak volume di atas saran; abaikan "belum lengkap" per nilai). Tes DB kini memakai folder sementara unik per tes (dua tes dengan nama seri sama dulu bisa bentrok saat paralel). `cargo test` 86 lolos, 6 diabaikan
 - [x] "Belum punya" menghitung volume yang terlewat di awal/tengah (pertanyaan user 2026-12-28: beli Vol. 3 dari seri yang terbit s/d 5): `missingInfo` kini mengembalikan `volumes` = setiap nomor bulat 1 s/d "terbit s/d" yang tidak dimiliki/dipinjamkan (+ "terbit s/d" sendiri kalau pecahan) → "Belum punya: Vol. 1, 2, 4, 5". `volumeRanges` dipindah ke `lib/series.ts`. Kalau seri sengaja dimulai di tengah: Abaikan (sampai volume baru) atau Berhenti mengikuti
 - [x] Versi 0.4.0 → **0.5.0** (5 file, 6 tempat); build rilis + uji salinan data asli di `E:\dist\uji-v050` lolos (tanpa internet: 12 seri "Gagal dicek", tidak ada yang berubah; dengan internet: hasil semua seri, Simpan + wishlist, Abaikan notifikasi bertahan setelah buka ulang)
-- Berikutnya: tahap 5 — uji akhir dengan salinan DB asli (daftar seri asli, Simpan satu saran di salinan, offline / Gramedia error → tidak ada yang berubah), lalu rilis v0.5.0
+- [x] Tahap 5 selesai: merge `2a86930`, tag & Release `v0.5.0` (2026-12-28). CI sempat merah karena `.gitignore` (`*secret*.json`) menahan fixture `secrets-of-the-silent-witch.json`; diberi pengecualian khusus file itu
+- Catatan: seri yang judulnya tanpa nama seri & nomor (mis. Serial Bumi Tere Liye: Bumi, Bulan, Matahari, …) tidak bisa dipantau — matikan Pantau, isi nomor volume & "terbit s/d" sendiri
+- ~~Berikutnya: tahap 5 — uji akhir dengan salinan DB asli (daftar seri asli, Simpan satu saran di salinan, offline / Gramedia error → tidak ada yang berubah), lalu rilis v0.5.0~~
 
 ### 2026-12-25 — sampul kecil di tampilan HP (viewer 0.1.1)
 - [x] Keputusan user: dikecilkan oleh Cloudflare (bukan aplikasi Windows), lebar ±300 px
